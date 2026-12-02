@@ -175,14 +175,21 @@ impl NewsArchive {
     }
 
     /// Build a `/v1/news` snapshot from archived rows (no live scrape).
+    ///
+    /// `fetched_at` is the newest `last_seen_at` in the DB (not "now"), so callers
+    /// do not mistake archive data for a successful live refresh.
     pub async fn latest_snapshot(&self, limit: usize, cache_ttl_secs: u64) -> Option<NewsResponse> {
         let linkedin = self.latest_items("linkedin", limit).await;
         let x = self.latest_items("x", limit).await;
         if linkedin.is_empty() && x.is_empty() {
             return None;
         }
+        let fetched_at = self
+            .latest_seen_at()
+            .await
+            .unwrap_or_else(|| Utc::now().to_rfc3339());
         Some(NewsResponse {
-            fetched_at: Utc::now().to_rfc3339(),
+            fetched_at,
             cache_ttl_secs,
             feeds: NewsFeeds {
                 itc_linkedin: NewsFeed {
@@ -197,6 +204,17 @@ impl NewsArchive {
                 },
             },
         })
+    }
+
+    async fn latest_seen_at(&self) -> Option<String> {
+        let pool = self.pool.as_ref()?;
+        let value: Option<String> = sqlx::query_scalar(
+            "SELECT MAX(last_seen_at) FROM news_items WHERE last_seen_at IS NOT NULL AND last_seen_at != ''",
+        )
+        .fetch_optional(pool)
+        .await
+        .ok()?;
+        value.filter(|s| !s.is_empty())
     }
 
     /// Return the newest archived items for one source across all weeks.

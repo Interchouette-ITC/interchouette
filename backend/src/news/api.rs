@@ -69,18 +69,19 @@ impl NewsState {
             .with_state(self)
     }
 
-    /// Prefetch from SQLite only. Never launches Chromium/Tor on boot.
+    /// Prefetch archive into the fallback slot only. Never launches Chromium/Tor,
+    /// and never starts the live TTL.
     pub fn spawn_cache_warmup(self) {
         tokio::spawn(async move {
-            if self.seed_cache_from_archive().await {
-                tracing::info!("news cache warmed from archive");
+            if self.seed_fallback_from_archive().await {
+                tracing::info!("news archive fallback ready at boot");
             } else {
-                tracing::info!("news archive empty at boot; skipping live scrape");
+                tracing::info!("news archive empty at boot");
             }
         });
     }
 
-    async fn seed_cache_from_archive(&self) -> bool {
+    async fn seed_fallback_from_archive(&self) -> bool {
         let Some(snapshot) = self
             .archive
             .latest_snapshot(self.fetcher.fetch_limit(), self.cache_ttl_secs)
@@ -88,7 +89,7 @@ impl NewsState {
         else {
             return false;
         };
-        self.cache.put(snapshot).await;
+        self.cache.put_fallback(snapshot).await;
         true
     }
 
@@ -102,28 +103,19 @@ impl NewsState {
             return cached;
         }
         if !live_scrape_enabled() {
-            if self.seed_cache_from_archive().await
-                && let Some(cached) = self.cache.get_stale().await
-            {
-                return cached;
-            }
-            warn!(locale, "news live scrape disabled; archive unavailable");
-            return empty_response(
-                locale,
-                self.cache_ttl_secs,
-                Some("news live scrape disabled".into()),
-            );
+            return self
+                .fallback_or_empty(locale, "news live scrape disabled")
+                .await;
         }
         match self.refresh(locale).await {
             Ok(response) => response,
             Err(err) => {
                 if let Some(stale) = self.cache.get_stale().await {
-                    warn!(error = %err, locale, "news refresh failed; serving stale cache");
+                    warn!(error = %err, locale, "news refresh failed; serving fallback");
                     return stale;
                 }
-                if self.seed_cache_from_archive().await
-                    && let Some(from_archive) = self.cache.get_stale().await
-                {
+                let _ = self.seed_fallback_from_archive().await;
+                if let Some(from_archive) = self.cache.get_fallback().await {
                     warn!(error = %err, locale, "news refresh failed; serving archive");
                     return from_archive;
                 }
@@ -131,6 +123,19 @@ impl NewsState {
                 empty_response(locale, self.cache_ttl_secs, Some(err))
             }
         }
+    }
+
+    async fn fallback_or_empty(&self, locale: &str, reason: &str) -> NewsResponse {
+        if let Some(fallback) = self.cache.get_fallback().await {
+            return fallback;
+        }
+        if self.seed_fallback_from_archive().await
+            && let Some(fallback) = self.cache.get_fallback().await
+        {
+            return fallback;
+        }
+        warn!(locale, reason, "news fallback unavailable");
+        empty_response(locale, self.cache_ttl_secs, Some(reason.into()))
     }
 
     async fn refresh(&self, locale: &str) -> Result<NewsResponse, String> {
@@ -413,6 +418,44 @@ mod tests {
             .restore_failed_feed("linkedin", &mut successful, Some(&archived))
             .await;
         assert_eq!(successful.items, []);
+        drop(state);
+        tokio::fs::remove_file(path).await.expect("remove archive");
+    }
+
+    #[tokio::test]
+    async fn archive_boot_seed_is_fallback_and_does_not_start_live_ttl() {
+        let path = std::env::temp_dir().join(format!(
+            "news-archive-seed-{}-{}.db",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap()
+        ));
+        let mut state = NewsState::without_archive();
+        state.archive = NewsArchive::from_path(&path).await;
+        let mut response = empty_response("en", DEFAULT_CACHE_TTL_SECS, None);
+        response.feeds.itc_linkedin = NewsFeed {
+            items: vec![super::super::types::NewsItem {
+                id: "9001".into(),
+                text: "Archived".into(),
+                url: "https://example.com/a".into(),
+                published_at: Some("2026-08-25T12:00:00Z".into()),
+            }],
+            profile_url: "https://example.com".into(),
+            error: None,
+        };
+        state.archive.upsert_week("en", &response).await;
+
+        assert!(state.seed_fallback_from_archive().await);
+        assert!(
+            state
+                .cache
+                .get_fresh(Duration::from_secs(DEFAULT_CACHE_TTL_SECS))
+                .await
+                .is_none(),
+            "archive seed must not count as a fresh live scrape"
+        );
+        let fallback = state.cache.get_fallback().await.expect("fallback");
+        assert_eq!(fallback.feeds.itc_linkedin.items.len(), 1);
+
         drop(state);
         tokio::fs::remove_file(path).await.expect("remove archive");
     }
