@@ -50,6 +50,8 @@ Session, WebSocket, and `/v1/book` stay implemented but are omitted from the pub
 | `LINKEDIN_LI_AT`            | LinkedIn `li_at` session cookie for `/v1/news` LinkedIn fetches (server-only)                                                                                                                          |
 | `NEWS_CACHE_TTL_SECS`       | News feed cache lifetime in seconds (default `86400`, 24 hours)                                                                                                                                        |
 | `NEWS_FETCH_LIMIT`          | Max posts per feed on `/v1/news` (default `8`)                                                                                                                                                         |
+| `NEWS_LIVE_SCRAPE`          | Live LinkedIn/X scrape (Tor + Chromium). Set `0`/`false`/`off` to serve the SQLite archive only (required on small VPS hosts)                                                                            |
+| `NEWS_BROWSER_HEADLESS`     | Chromium headless mode (default on). Set `0` for headful + Xvfb                                                                                                                                         |
 | `NEWS_DB`                   | Optional override for archive SQLite path (default `/app/db/news.db` in Docker, else `db/news.db`)                                                                                                     |
 | `NEWS_GITHUB_TOKEN`         | PAT for Contents API sync (API service only; not the static www site)                                                                                                                                  |
 
@@ -58,16 +60,16 @@ Session, WebSocket, and `/v1/book` stay implemented but are omitted from the pub
 `DATABASE_URL` and `KNOWLEDGE_MCP_URL` are not used by this backend.
 The news archive uses `NEWS_DB` (SQLite), and the knowledge client uses `MCP_URL`.
 
-`GET /v1/news` (and RSS/Atom siblings) share one in-memory cache across locales (default 24 hours). A refresh occurs on startup and, after expiry, when news is requested; concurrent requests share that refresh. Restarting the process refreshes again. Successful refreshes **merge** scraped items into SQLite (by stable post id; ISO week from `published_at`; keep 52 weeks). When `NEWS_GITHUB_TOKEN` is set on the API, it **pulls** `db/news.db` on boot and **pushes** after a merge that changed rows. The `/news` page and `/archive` call this API. `LINKEDIN_LI_AT` optionally supplies a server-side LinkedIn session cookie; it does not guarantee access.
+`GET /v1/news` (and RSS/Atom siblings) share one in-memory cache across locales (default 24 hours). Boot warms the cache from SQLite only (no Chromium). Live scrape runs only when the cache is cold and `NEWS_LIVE_SCRAPE` is enabled; concurrent requests share that refresh. Successful scrapes **merge** into SQLite (by stable post id; ISO week from `published_at`; keep 52 weeks). When `NEWS_GITHUB_TOKEN` is set on the API, it **pulls** `db/news.db` on boot and **pushes** after a merge that changed rows. The `/news` page and `/archive` call this API. `LINKEDIN_LI_AT` optionally supplies a server-side LinkedIn session cookie; it does not guarantee access.
 
-Each LinkedIn refresh starts a fresh Tor process and uses Puppeteer with a
-visible Chromium session through its local SOCKS proxy; X continues to use the
-normal HTTP client. The Docker image includes Tor, Chromium, and Xvfb. For
-local runs, install Node.js 22.12 or newer, run `npm ci` in `backend`, and
-provide `tor` on `PATH` and Chromium at `/usr/bin/chromium`. Set
-`PUPPETEER_EXECUTABLE_PATH` to use another Chromium executable. Without `DISPLAY`, the binary
-starts and stops an ephemeral `Xvfb` itself (`xvfb` package required). If the browser or Tor fails, LinkedIn reports an error
-rather than fetching directly. Cloudflare may still block browser requests.
+Each live LinkedIn scrape starts a fresh Tor process and uses Puppeteer through
+its local SOCKS proxy (headless by default; set `NEWS_BROWSER_HEADLESS=0` for
+headful + Xvfb). X continues to use the normal HTTP client. The Docker image
+includes Tor, Chromium, and Xvfb. For local runs, install Node.js 22.12 or newer,
+run `npm ci` in `backend`, and provide `tor` on `PATH` and Chromium at
+`/usr/bin/chromium`. Set `PUPPETEER_EXECUTABLE_PATH` to use another Chromium
+executable. If the browser or Tor fails, LinkedIn falls back to archive rows.
+Cloudflare may still block browser requests.
 The API logs the start of each refresh, Tor bootstrap, Puppeteer launch and
 navigation status, and the number of successfully parsed LinkedIn posts.
 Failed refreshes log the error and whether cached or archived posts were used.

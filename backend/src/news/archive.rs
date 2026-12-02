@@ -174,6 +174,31 @@ impl NewsArchive {
         }
     }
 
+    /// Build a `/v1/news` snapshot from archived rows (no live scrape).
+    pub async fn latest_snapshot(&self, limit: usize, cache_ttl_secs: u64) -> Option<NewsResponse> {
+        let linkedin = self.latest_items("linkedin", limit).await;
+        let x = self.latest_items("x", limit).await;
+        if linkedin.is_empty() && x.is_empty() {
+            return None;
+        }
+        Some(NewsResponse {
+            fetched_at: Utc::now().to_rfc3339(),
+            cache_ttl_secs,
+            feeds: NewsFeeds {
+                itc_linkedin: NewsFeed {
+                    items: linkedin,
+                    profile_url: PROFILE_LINKEDIN.to_owned(),
+                    error: None,
+                },
+                itc_x: NewsFeed {
+                    items: x,
+                    profile_url: PROFILE_X.to_owned(),
+                    error: None,
+                },
+            },
+        })
+    }
+
     /// Return the newest archived items for one source across all weeks.
     pub async fn latest_items(&self, source: &str, limit: usize) -> Vec<NewsItem> {
         let Some(pool) = &self.pool else {
@@ -656,6 +681,13 @@ mod tests {
             .collect();
         assert!(ids.contains(&"111"));
         assert!(ids.contains(&"222"));
+        let snapshot = archive
+            .latest_snapshot(8, 86400)
+            .await
+            .expect("archive snapshot");
+        assert_eq!(snapshot.feeds.itc_linkedin.items.len(), 2);
+        assert_eq!(snapshot.feeds.itc_x.items.len(), 0);
+
         let latest = archive.latest_items("linkedin", 1).await;
         assert_eq!(latest.len(), 1);
         assert_eq!(latest[0].id, "222");

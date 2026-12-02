@@ -124,21 +124,27 @@ impl NewsFetcher {
         url: &str,
         socks_addr: std::net::SocketAddr,
     ) -> Result<String, String> {
+        let headless = browser_headless_enabled();
         let host_display = std::env::var_os("DISPLAY").filter(|value| !value.is_empty());
         let mut xvfb = None;
-        let display = if let Some(display) = host_display {
-            display
+        let display = if headless {
+            None
+        } else if let Some(display) = host_display {
+            Some(display)
         } else {
             let server = Xvfb::start().await?;
             let display = server.display().to_string().into();
             xvfb = Some(server);
-            display
+            Some(display)
         };
         tracing::info!(
+            headless,
             virtual_display = xvfb.is_some(),
             "starting Puppeteer for LinkedIn through Tor"
         );
-        let result = self.run_browser_process(url, socks_addr, &display).await;
+        let result = self
+            .run_browser_process(url, socks_addr, display.as_deref(), headless)
+            .await;
         let stop_result = match xvfb.as_mut() {
             Some(server) => server.stop().await,
             None => Ok(()),
@@ -154,7 +160,8 @@ impl NewsFetcher {
         &self,
         url: &str,
         socks_addr: std::net::SocketAddr,
-        display: &std::ffi::OsStr,
+        display: Option<&std::ffi::OsStr>,
+        headless: bool,
     ) -> Result<String, String> {
         let mut command = Command::new("node");
         command.env_clear();
@@ -170,12 +177,15 @@ impl NewsFetcher {
                 command.env(key, value);
             }
         }
-        command.env("DISPLAY", display);
+        if let Some(display) = display {
+            command.env("DISPLAY", display);
+        }
         command.env("NEWS_BROWSER_MODULE_DIR", env!("CARGO_MANIFEST_DIR"));
         let input = serde_json::to_vec(&serde_json::json!({
             "url": url,
             "socksAddr": socks_addr.to_string(),
             "cookie": self.linkedin_li_at,
+            "headless": headless,
         }))
         .map_err(|err| format!("LinkedIn browser input failed: {err}"))?;
         let mut child = command
@@ -264,6 +274,17 @@ impl NewsFetcher {
         resp.text()
             .await
             .map_err(|err| format!("read body failed: {err}"))
+    }
+}
+
+/// Headless Chromium by default (no Xvfb). Set `NEWS_BROWSER_HEADLESS=0` for headful.
+fn browser_headless_enabled() -> bool {
+    match std::env::var("NEWS_BROWSER_HEADLESS") {
+        Ok(value) => {
+            let value = value.trim().to_ascii_lowercase();
+            !matches!(value.as_str(), "0" | "false" | "off" | "no")
+        }
+        Err(_) => true,
     }
 }
 

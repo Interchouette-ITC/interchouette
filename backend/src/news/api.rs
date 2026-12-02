@@ -69,12 +69,27 @@ impl NewsState {
             .with_state(self)
     }
 
-    /// Prefetch the shared feed when the process starts.
+    /// Prefetch from SQLite only. Never launches Chromium/Tor on boot.
     pub fn spawn_cache_warmup(self) {
         tokio::spawn(async move {
-            self.load("en").await;
-            tracing::info!("news cache warmup finished");
+            if self.seed_cache_from_archive().await {
+                tracing::info!("news cache warmed from archive");
+            } else {
+                tracing::info!("news archive empty at boot; skipping live scrape");
+            }
         });
+    }
+
+    async fn seed_cache_from_archive(&self) -> bool {
+        let Some(snapshot) = self
+            .archive
+            .latest_snapshot(self.fetcher.fetch_limit(), self.cache_ttl_secs)
+            .await
+        else {
+            return false;
+        };
+        self.cache.put(snapshot).await;
+        true
     }
 
     async fn load(&self, locale: &str) -> NewsResponse {
@@ -86,12 +101,31 @@ impl NewsState {
         if let Some(cached) = self.cache.get_fresh(ttl).await {
             return cached;
         }
+        if !live_scrape_enabled() {
+            if self.seed_cache_from_archive().await
+                && let Some(cached) = self.cache.get_stale().await
+            {
+                return cached;
+            }
+            warn!(locale, "news live scrape disabled; archive unavailable");
+            return empty_response(
+                locale,
+                self.cache_ttl_secs,
+                Some("news live scrape disabled".into()),
+            );
+        }
         match self.refresh(locale).await {
             Ok(response) => response,
             Err(err) => {
                 if let Some(stale) = self.cache.get_stale().await {
                     warn!(error = %err, locale, "news refresh failed; serving stale cache");
                     return stale;
+                }
+                if self.seed_cache_from_archive().await
+                    && let Some(from_archive) = self.cache.get_stale().await
+                {
+                    warn!(error = %err, locale, "news refresh failed; serving archive");
+                    return from_archive;
                 }
                 warn!(error = %err, locale, "news refresh failed; returning empty feeds");
                 empty_response(locale, self.cache_ttl_secs, Some(err))
@@ -281,6 +315,17 @@ fn normalize_locale(raw: Option<&str>) -> String {
         "nl" => "nl".into(),
         "fr" => "fr".into(),
         _ => "en".into(),
+    }
+}
+
+/// Live LinkedIn/X scrape (Chromium/Tor). Off when `NEWS_LIVE_SCRAPE` is `0`/`false`/`off`.
+fn live_scrape_enabled() -> bool {
+    match std::env::var("NEWS_LIVE_SCRAPE") {
+        Ok(value) => {
+            let value = value.trim().to_ascii_lowercase();
+            !matches!(value.as_str(), "0" | "false" | "off" | "no")
+        }
+        Err(_) => true,
     }
 }
 
