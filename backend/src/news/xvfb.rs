@@ -1,4 +1,4 @@
-//! Ephemeral `Xvfb` when `DISPLAY` is unset (headful Chromium for LinkedIn).
+//! Ephemeral `Xvfb` when `DISPLAY` is unset (headful Chromium for `LinkedIn`).
 
 use std::process::Stdio;
 use std::time::Duration;
