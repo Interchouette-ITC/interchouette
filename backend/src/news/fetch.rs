@@ -126,14 +126,13 @@ impl NewsFetcher {
     ) -> Result<String, String> {
         let host_display = std::env::var_os("DISPLAY").filter(|value| !value.is_empty());
         let mut xvfb = None;
-        let display = match host_display {
-            Some(display) => display,
-            None => {
-                let server = Xvfb::start().await?;
-                let display = server.display().to_string().into();
-                xvfb = Some(server);
-                display
-            }
+        let display = if let Some(display) = host_display {
+            display
+        } else {
+            let server = Xvfb::start().await?;
+            let display = server.display().to_string().into();
+            xvfb = Some(server);
+            display
         };
         tracing::info!(
             virtual_display = xvfb.is_some(),
