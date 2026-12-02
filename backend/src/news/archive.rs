@@ -174,6 +174,49 @@ impl NewsArchive {
         }
     }
 
+    /// Build a `/v1/news` snapshot from archived rows (no live scrape).
+    ///
+    /// `fetched_at` is the newest `last_seen_at` in the DB (not "now"), so callers
+    /// do not mistake archive data for a successful live refresh.
+    pub async fn latest_snapshot(&self, limit: usize, cache_ttl_secs: u64) -> Option<NewsResponse> {
+        let linkedin = self.latest_items("linkedin", limit).await;
+        let x = self.latest_items("x", limit).await;
+        if linkedin.is_empty() && x.is_empty() {
+            return None;
+        }
+        let fetched_at = self
+            .latest_seen_at()
+            .await
+            .unwrap_or_else(|| Utc::now().to_rfc3339());
+        Some(NewsResponse {
+            fetched_at,
+            cache_ttl_secs,
+            feeds: NewsFeeds {
+                itc_linkedin: NewsFeed {
+                    items: linkedin,
+                    profile_url: PROFILE_LINKEDIN.to_owned(),
+                    error: None,
+                },
+                itc_x: NewsFeed {
+                    items: x,
+                    profile_url: PROFILE_X.to_owned(),
+                    error: None,
+                },
+            },
+        })
+    }
+
+    async fn latest_seen_at(&self) -> Option<String> {
+        let pool = self.pool.as_ref()?;
+        let value: Option<String> = sqlx::query_scalar(
+            "SELECT MAX(last_seen_at) FROM news_items WHERE last_seen_at IS NOT NULL AND last_seen_at != ''",
+        )
+        .fetch_optional(pool)
+        .await
+        .ok()?;
+        value.filter(|s| !s.is_empty())
+    }
+
     /// Return the newest archived items for one source across all weeks.
     pub async fn latest_items(&self, source: &str, limit: usize) -> Vec<NewsItem> {
         let Some(pool) = &self.pool else {
@@ -656,6 +699,13 @@ mod tests {
             .collect();
         assert!(ids.contains(&"111"));
         assert!(ids.contains(&"222"));
+        let snapshot = archive
+            .latest_snapshot(8, 86400)
+            .await
+            .expect("archive snapshot");
+        assert_eq!(snapshot.feeds.itc_linkedin.items.len(), 2);
+        assert_eq!(snapshot.feeds.itc_x.items.len(), 0);
+
         let latest = archive.latest_items("linkedin", 1).await;
         assert_eq!(latest.len(), 1);
         assert_eq!(latest[0].id, "222");

@@ -69,12 +69,28 @@ impl NewsState {
             .with_state(self)
     }
 
-    /// Prefetch the shared feed when the process starts.
+    /// Prefetch archive into the fallback slot only. Never launches Chromium/Tor,
+    /// and never starts the live TTL.
     pub fn spawn_cache_warmup(self) {
         tokio::spawn(async move {
-            self.load("en").await;
-            tracing::info!("news cache warmup finished");
+            if self.seed_fallback_from_archive().await {
+                tracing::info!("news archive fallback ready at boot");
+            } else {
+                tracing::info!("news archive empty at boot");
+            }
         });
+    }
+
+    async fn seed_fallback_from_archive(&self) -> bool {
+        let Some(snapshot) = self
+            .archive
+            .latest_snapshot(self.fetcher.fetch_limit(), self.cache_ttl_secs)
+            .await
+        else {
+            return false;
+        };
+        self.cache.put_fallback(snapshot).await;
+        true
     }
 
     async fn load(&self, locale: &str) -> NewsResponse {
@@ -86,17 +102,40 @@ impl NewsState {
         if let Some(cached) = self.cache.get_fresh(ttl).await {
             return cached;
         }
+        if !live_scrape_enabled() {
+            return self
+                .fallback_or_empty(locale, "news live scrape disabled")
+                .await;
+        }
         match self.refresh(locale).await {
             Ok(response) => response,
             Err(err) => {
                 if let Some(stale) = self.cache.get_stale().await {
-                    warn!(error = %err, locale, "news refresh failed; serving stale cache");
+                    warn!(error = %err, locale, "news refresh failed; serving fallback");
                     return stale;
+                }
+                let _ = self.seed_fallback_from_archive().await;
+                if let Some(from_archive) = self.cache.get_fallback().await {
+                    warn!(error = %err, locale, "news refresh failed; serving archive");
+                    return from_archive;
                 }
                 warn!(error = %err, locale, "news refresh failed; returning empty feeds");
                 empty_response(locale, self.cache_ttl_secs, Some(err))
             }
         }
+    }
+
+    async fn fallback_or_empty(&self, locale: &str, reason: &str) -> NewsResponse {
+        if let Some(fallback) = self.cache.get_fallback().await {
+            return fallback;
+        }
+        if self.seed_fallback_from_archive().await
+            && let Some(fallback) = self.cache.get_fallback().await
+        {
+            return fallback;
+        }
+        warn!(locale, reason, "news fallback unavailable");
+        empty_response(locale, self.cache_ttl_secs, Some(reason.into()))
     }
 
     async fn refresh(&self, locale: &str) -> Result<NewsResponse, String> {
@@ -105,6 +144,8 @@ impl NewsState {
             self.fetcher.fetch_itc_linkedin(),
             self.fetcher.fetch_itc_x()
         );
+        let linkedin_ok = itc_linkedin.error.is_none();
+        let x_ok = itc_x.error.is_none();
         let mut response = NewsResponse {
             fetched_at: Utc::now().to_rfc3339(),
             cache_ttl_secs: self.cache_ttl_secs,
@@ -127,7 +168,13 @@ impl NewsState {
             cached.as_ref().map(|value| &value.feeds.itc_x),
         )
         .await;
-        self.cache.put(response.clone()).await;
+        // Only a successful source starts the live TTL. Total failure stays fallback so
+        // the next request can retry instead of waiting out the full cache lifetime.
+        if linkedin_ok || x_ok {
+            self.cache.put(response.clone()).await;
+        } else {
+            self.cache.put_fallback(response.clone()).await;
+        }
         Ok(response)
     }
 
@@ -284,6 +331,17 @@ fn normalize_locale(raw: Option<&str>) -> String {
     }
 }
 
+/// Live LinkedIn/X scrape (Chromium/Tor). Off when `NEWS_LIVE_SCRAPE` is `0`/`false`/`off`.
+fn live_scrape_enabled() -> bool {
+    match std::env::var("NEWS_LIVE_SCRAPE") {
+        Ok(value) => {
+            let value = value.trim().to_ascii_lowercase();
+            !matches!(value.as_str(), "0" | "false" | "off" | "no")
+        }
+        Err(_) => true,
+    }
+}
+
 fn empty_response(_locale: &str, cache_ttl_secs: u64, error: Option<String>) -> NewsResponse {
     let msg = error.unwrap_or_else(|| "news unavailable".into());
     let itc_linkedin_profile =
@@ -368,6 +426,137 @@ mod tests {
             .restore_failed_feed("linkedin", &mut successful, Some(&archived))
             .await;
         assert_eq!(successful.items, []);
+        drop(state);
+        tokio::fs::remove_file(path).await.expect("remove archive");
+    }
+
+    #[tokio::test]
+    async fn total_live_failure_serves_archive_without_starting_live_ttl() {
+        let path = std::env::temp_dir().join(format!(
+            "news-total-fail-{}-{}.db",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap()
+        ));
+        let mut state = NewsState::without_archive();
+        state.archive = NewsArchive::from_path(&path).await;
+        let archived = NewsFeed {
+            items: vec![super::super::types::NewsItem {
+                id: "7001".into(),
+                text: "From archive".into(),
+                url: "https://example.com/a".into(),
+                published_at: Some("2026-08-25T12:00:00Z".into()),
+            }],
+            profile_url: "https://example.com/li".into(),
+            error: None,
+        };
+        let mut seeded = empty_response("en", DEFAULT_CACHE_TTL_SECS, None);
+        seeded.feeds.itc_linkedin = archived.clone();
+        seeded.feeds.itc_x = NewsFeed {
+            items: vec![super::super::types::NewsItem {
+                id: "7002".into(),
+                text: "X archive".into(),
+                url: "https://example.com/x".into(),
+                published_at: Some("2026-08-25T13:00:00Z".into()),
+            }],
+            profile_url: "https://example.com/x".into(),
+            error: None,
+        };
+        state.archive.upsert_week("en", &seeded).await;
+        state.cache.put_fallback(seeded.clone()).await;
+
+        // Simulate refresh() after both live sources failed: restore then cache.
+        let mut response = NewsResponse {
+            fetched_at: Utc::now().to_rfc3339(),
+            cache_ttl_secs: DEFAULT_CACHE_TTL_SECS,
+            feeds: NewsFeeds {
+                itc_linkedin: NewsFeed {
+                    items: vec![],
+                    profile_url: archived.profile_url.clone(),
+                    error: Some("linkedin down".into()),
+                },
+                itc_x: NewsFeed {
+                    items: vec![],
+                    profile_url: "https://example.com/x".into(),
+                    error: Some("x down".into()),
+                },
+            },
+        };
+        let cached = state.cache.get_stale().await;
+        state
+            .restore_failed_feed(
+                "linkedin",
+                &mut response.feeds.itc_linkedin,
+                cached.as_ref().map(|value| &value.feeds.itc_linkedin),
+            )
+            .await;
+        state
+            .restore_failed_feed(
+                "x",
+                &mut response.feeds.itc_x,
+                cached.as_ref().map(|value| &value.feeds.itc_x),
+            )
+            .await;
+        let linkedin_ok = response.feeds.itc_linkedin.error.is_none();
+        let x_ok = response.feeds.itc_x.error.is_none();
+        assert!(!linkedin_ok && !x_ok);
+        if linkedin_ok || x_ok {
+            state.cache.put(response.clone()).await;
+        } else {
+            state.cache.put_fallback(response.clone()).await;
+        }
+
+        assert!(
+            state
+                .cache
+                .get_fresh(Duration::from_secs(DEFAULT_CACHE_TTL_SECS))
+                .await
+                .is_none(),
+            "total live failure must not start the live TTL"
+        );
+        let fallback = state.cache.get_fallback().await.expect("fallback");
+        assert_eq!(fallback.feeds.itc_linkedin.items.len(), 1);
+        assert_eq!(fallback.feeds.itc_x.items.len(), 1);
+        assert!(fallback.feeds.itc_linkedin.error.is_some());
+        assert!(fallback.feeds.itc_x.error.is_some());
+
+        drop(state);
+        tokio::fs::remove_file(path).await.expect("remove archive");
+    }
+
+    #[tokio::test]
+    async fn archive_boot_seed_is_fallback_and_does_not_start_live_ttl() {
+        let path = std::env::temp_dir().join(format!(
+            "news-archive-seed-{}-{}.db",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap()
+        ));
+        let mut state = NewsState::without_archive();
+        state.archive = NewsArchive::from_path(&path).await;
+        let mut response = empty_response("en", DEFAULT_CACHE_TTL_SECS, None);
+        response.feeds.itc_linkedin = NewsFeed {
+            items: vec![super::super::types::NewsItem {
+                id: "9001".into(),
+                text: "Archived".into(),
+                url: "https://example.com/a".into(),
+                published_at: Some("2026-08-25T12:00:00Z".into()),
+            }],
+            profile_url: "https://example.com".into(),
+            error: None,
+        };
+        state.archive.upsert_week("en", &response).await;
+
+        assert!(state.seed_fallback_from_archive().await);
+        assert!(
+            state
+                .cache
+                .get_fresh(Duration::from_secs(DEFAULT_CACHE_TTL_SECS))
+                .await
+                .is_none(),
+            "archive seed must not count as a fresh live scrape"
+        );
+        let fallback = state.cache.get_fallback().await.expect("fallback");
+        assert_eq!(fallback.feeds.itc_linkedin.items.len(), 1);
+
         drop(state);
         tokio::fs::remove_file(path).await.expect("remove archive");
     }

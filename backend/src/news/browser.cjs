@@ -32,11 +32,11 @@ async function closeBrowser(browser) {
 async function main() {
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
-  const { url, socksAddr, cookie } = JSON.parse(input);
+  const { url, socksAddr, cookie, headless = true } = JSON.parse(input);
   const browser = await puppeteer.launch({
     executablePath:
       process.env.PUPPETEER_EXECUTABLE_PATH || "/usr/bin/chromium",
-    headless: false,
+    headless: headless ? "shell" : false,
     timeout: 30000,
     args: [
       `--proxy-server=socks5://${socksAddr}`,
@@ -44,6 +44,9 @@ async function main() {
       "--disable-background-networking",
       "--disable-crash-reporter",
       "--disable-breakpad",
+      "--disable-gpu",
+      "--disable-dev-shm-usage",
+      "--renderer-process-limit=1",
     ],
   });
   try {

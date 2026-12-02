@@ -1,4 +1,7 @@
 //! In-memory TTL cache for parsed news feeds.
+//!
+//! Live scrapes start the normal TTL. Archive seeds are fallback only and never
+//! count as a successful refresh.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -8,43 +11,61 @@ use tokio::sync::RwLock;
 use super::types::NewsResponse;
 
 #[derive(Clone, Debug)]
-struct CacheEntry {
+struct LiveEntry {
     response: NewsResponse,
     stored_at: Instant,
+}
+
+#[derive(Clone, Debug, Default)]
+struct CacheState {
+    live: Option<LiveEntry>,
+    /// Archive (or other) fallback; served when live data is missing/expired.
+    fallback: Option<NewsResponse>,
 }
 
 /// Thread-safe cache for locale-independent news feeds.
 #[derive(Clone, Default)]
 pub struct NewsCache {
-    inner: Arc<RwLock<Option<CacheEntry>>>,
+    inner: Arc<RwLock<CacheState>>,
 }
 
 impl NewsCache {
-    /// Return a fresh cached response when TTL has not expired.
+    /// Return a live scrape still within TTL.
     pub async fn get_fresh(&self, ttl: Duration) -> Option<NewsResponse> {
-        let entry = {
-            let guard = self.inner.read().await;
-            guard.clone()
-        }?;
-        if entry.stored_at.elapsed() <= ttl {
-            return Some(entry.response);
-        }
-        None
+        let state = self.inner.read().await;
+        let entry = state.live.as_ref()?;
+        (entry.stored_at.elapsed() <= ttl).then(|| entry.response.clone())
     }
 
-    /// Return any cached response regardless of age.
+    /// Return archive/fallback data (never treated as a fresh scrape).
+    pub async fn get_fallback(&self) -> Option<NewsResponse> {
+        let state = self.inner.read().await;
+        state.fallback.clone()
+    }
+
+    /// Prefer any live response (even expired), else fallback.
     pub async fn get_stale(&self) -> Option<NewsResponse> {
-        let guard = self.inner.read().await;
-        guard.as_ref().map(|entry| entry.response.clone())
+        let state = self.inner.read().await;
+        state
+            .live
+            .as_ref()
+            .map(|entry| entry.response.clone())
+            .or_else(|| state.fallback.clone())
     }
 
-    /// Store a response.
+    /// Store a successful live scrape (starts TTL).
     pub async fn put(&self, response: NewsResponse) {
-        let mut guard = self.inner.write().await;
-        *guard = Some(CacheEntry {
+        let mut state = self.inner.write().await;
+        state.live = Some(LiveEntry {
             response,
             stored_at: Instant::now(),
         });
+    }
+
+    /// Store archive data as fallback only (does not start TTL).
+    pub async fn put_fallback(&self, response: NewsResponse) {
+        let mut state = self.inner.write().await;
+        state.fallback = Some(response);
     }
 }
 
@@ -78,12 +99,10 @@ mod tests {
 
     #[tokio::test]
     async fn daily_ttl_expires_after_24_hours() {
-        let cache = NewsCache {
-            inner: Arc::new(RwLock::new(None)),
-        };
+        let cache = NewsCache::default();
         {
-            let mut guard = cache.inner.write().await;
-            *guard = Some(CacheEntry {
+            let mut state = cache.inner.write().await;
+            state.live = Some(LiveEntry {
                 response: empty_response(),
                 stored_at: Instant::now()
                     .checked_sub(Duration::from_hours(23))
@@ -92,12 +111,41 @@ mod tests {
         }
         assert!(cache.get_fresh(Duration::from_hours(24)).await.is_some());
         {
-            let mut guard = cache.inner.write().await;
-            guard.as_mut().unwrap().stored_at = Instant::now()
+            let mut state = cache.inner.write().await;
+            state.live.as_mut().unwrap().stored_at = Instant::now()
                 .checked_sub(Duration::from_hours(25))
                 .unwrap_or_else(Instant::now);
         }
         assert!(cache.get_fresh(Duration::from_hours(24)).await.is_none());
         assert!(cache.get_stale().await.is_some());
+    }
+
+    #[tokio::test]
+    async fn archive_fallback_is_not_fresh() {
+        let cache = NewsCache::default();
+        cache.put_fallback(empty_response()).await;
+        assert!(cache.get_fresh(Duration::from_hours(24)).await.is_none());
+        assert!(cache.get_fallback().await.is_some());
+        assert!(cache.get_stale().await.is_some());
+    }
+
+    #[tokio::test]
+    async fn live_put_does_not_clear_fallback() {
+        let cache = NewsCache::default();
+        let mut fallback = empty_response();
+        fallback.fetched_at = "archive".into();
+        cache.put_fallback(fallback).await;
+        let mut live = empty_response();
+        live.fetched_at = "live".into();
+        cache.put(live).await;
+        assert_eq!(
+            cache
+                .get_fresh(Duration::from_mins(1))
+                .await
+                .unwrap()
+                .fetched_at,
+            "live"
+        );
+        assert_eq!(cache.get_fallback().await.unwrap().fetched_at, "archive");
     }
 }
