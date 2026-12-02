@@ -39,11 +39,11 @@ Session, WebSocket, and `/v1/book` stay implemented but are omitted from the pub
 | `BOOKING_SCHEDULE_URL`      | Public appointment page. When set, ITCy sends this link for meetings                                                                                                                                   |
 | `CHAT_PLAYLIST_AFTER_TURNS` | Away mode: after N visitor turns (default 3), ITCy may emit `[[PLAYLIST: play]]` once                                                                                                                  |
 | `MCP_URL`                   | Interchouette MCP Streamable HTTP URL (default `https://mcp.interchouette.net/`)                                                                                                                       |
-| `MCP_CHAT_TOKEN`            | Shared token required by MCP booking/calendar proxies; must match the MCP service                                                                                                                     |
-| `GCAL_CLIENT_ID`            | Google Calendar OAuth client id                                                                                                                                                                      |
-| `GCAL_CLIENT_SECRET`        | Google Calendar OAuth client secret                                                                                                                                                                  |
-| `GCAL_REFRESH_TOKEN`        | Google Calendar offline refresh token; all three OAuth variables are required to enable calendar access                                                                                               |
-| `GCAL_CALENDAR_ID`          | Target Google Calendar (default `primary`)                                                                                                                                                           |
+| `MCP_CHAT_TOKEN`            | Shared token required by MCP booking/calendar proxies; must match the MCP service                                                                                                                      |
+| `GCAL_CLIENT_ID`            | Google Calendar OAuth client id                                                                                                                                                                        |
+| `GCAL_CLIENT_SECRET`        | Google Calendar OAuth client secret                                                                                                                                                                    |
+| `GCAL_REFRESH_TOKEN`        | Google Calendar offline refresh token; all three OAuth variables are required to enable calendar access                                                                                                |
+| `GCAL_CALENDAR_ID`          | Target Google Calendar (default `primary`)                                                                                                                                                             |
 | `GCAL_SLOT_MINUTES`         | Booking duration in minutes (default `45`); must match the appointment schedule                                                                                                                        |
 | `GCAL_TIMEZONE`             | Booking IANA timezone (default `Europe/Amsterdam`); must match the appointment schedule                                                                                                                |
 | `CORS_ORIGIN`               | Browser origin (default `https://interchouette.net`)                                                                                                                                                   |
@@ -51,7 +51,7 @@ Session, WebSocket, and `/v1/book` stay implemented but are omitted from the pub
 | `NEWS_CACHE_TTL_SECS`       | News feed cache lifetime in seconds (default `86400`, 24 hours)                                                                                                                                        |
 | `NEWS_FETCH_LIMIT`          | Max posts per feed on `/v1/news` (default `8`)                                                                                                                                                         |
 | `NEWS_DB`                   | Optional override for archive SQLite path (default `/app/db/news.db` in Docker, else `db/news.db`)                                                                                                     |
-| `NEWS_GITHUB_TOKEN`         | PAT for Contents API sync (API service only; not the static www site)                                                                                                                                 |
+| `NEWS_GITHUB_TOKEN`         | PAT for Contents API sync (API service only; not the static www site)                                                                                                                                  |
 
 `NEWS_GITHUB_REPO`, `NEWS_GITHUB_PATH`, and `NEWS_GITHUB_BRANCH` default in code to `Interchouette-ITC/interchouette`, `db/news.db`, and `dev` (same branch Render builds from). Override only for forks or experiments. Do **not** point sync at another branch: the image bakes `db/news.db` from the deploy branch on each build.
 
@@ -65,8 +65,8 @@ visible Chromium session through its local SOCKS proxy; X continues to use the
 normal HTTP client. The Docker image includes Tor, Chromium, and Xvfb. For
 local runs, install Node.js 22.12 or newer, run `npm ci` in `backend`, and
 provide `tor` on `PATH` and Chromium at `/usr/bin/chromium`. Set
-`PUPPETEER_EXECUTABLE_PATH` to use another Chromium executable. Without `DISPLAY`, `xvfb-run` and
-`xauth` are required. If the browser or Tor fails, LinkedIn reports an error
+`PUPPETEER_EXECUTABLE_PATH` to use another Chromium executable. Without `DISPLAY`, the binary
+starts and stops an ephemeral `Xvfb` itself (`xvfb` package required). If the browser or Tor fails, LinkedIn reports an error
 rather than fetching directly. Cloudflare may still block browser requests.
 The API logs the start of each refresh, Tor bootstrap, Puppeteer launch and
 navigation status, and the number of successfully parsed LinkedIn posts.

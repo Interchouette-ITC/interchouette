@@ -10,6 +10,7 @@ mod parse_linkedin;
 mod parse_x;
 mod tor;
 pub(crate) mod types;
+mod xvfb;
 
 pub use api::{NewsState, news_handler};
 pub use archive::{NewsArchiveIndex, NewsArchiveWeek};
