@@ -33,24 +33,32 @@ impl NewsCache {
     /// Return a live scrape still within TTL.
     pub async fn get_fresh(&self, ttl: Duration) -> Option<NewsResponse> {
         let state = self.inner.read().await;
-        let entry = state.live.as_ref()?;
-        (entry.stored_at.elapsed() <= ttl).then(|| entry.response.clone())
+        let fresh = state
+            .live
+            .as_ref()
+            .and_then(|entry| (entry.stored_at.elapsed() <= ttl).then(|| entry.response.clone()));
+        drop(state);
+        fresh
     }
 
     /// Return archive/fallback data (never treated as a fresh scrape).
     pub async fn get_fallback(&self) -> Option<NewsResponse> {
         let state = self.inner.read().await;
-        state.fallback.clone()
+        let fallback = state.fallback.clone();
+        drop(state);
+        fallback
     }
 
     /// Prefer any live response (even expired), else fallback.
     pub async fn get_stale(&self) -> Option<NewsResponse> {
-        let state = self.inner.read().await;
-        state
+        let guard = self.inner.read().await;
+        let response = guard
             .live
             .as_ref()
             .map(|entry| entry.response.clone())
-            .or_else(|| state.fallback.clone())
+            .or_else(|| guard.fallback.clone());
+        drop(guard);
+        response
     }
 
     /// Store a successful live scrape (starts TTL).

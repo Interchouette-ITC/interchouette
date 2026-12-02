@@ -279,13 +279,10 @@ impl NewsFetcher {
 
 /// Headless Chromium by default (no Xvfb). Set `NEWS_BROWSER_HEADLESS=0` for headful.
 fn browser_headless_enabled() -> bool {
-    match std::env::var("NEWS_BROWSER_HEADLESS") {
-        Ok(value) => {
-            let value = value.trim().to_ascii_lowercase();
-            !matches!(value.as_str(), "0" | "false" | "off" | "no")
-        }
-        Err(_) => true,
-    }
+    std::env::var("NEWS_BROWSER_HEADLESS").map_or(true, |value| {
+        let value = value.trim().to_ascii_lowercase();
+        !matches!(value.as_str(), "0" | "false" | "off" | "no")
+    })
 }
 
 fn linkedin_feed(html: &str, profile_url: String, limit: usize) -> NewsFeed {
