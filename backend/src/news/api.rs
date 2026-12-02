@@ -333,13 +333,10 @@ fn normalize_locale(raw: Option<&str>) -> String {
 
 /// Live LinkedIn/X scrape (Chromium/Tor). Off when `NEWS_LIVE_SCRAPE` is `0`/`false`/`off`.
 fn live_scrape_enabled() -> bool {
-    match std::env::var("NEWS_LIVE_SCRAPE") {
-        Ok(value) => {
-            let value = value.trim().to_ascii_lowercase();
-            !matches!(value.as_str(), "0" | "false" | "off" | "no")
-        }
-        Err(_) => true,
-    }
+    std::env::var("NEWS_LIVE_SCRAPE").map_or(true, |value| {
+        let value = value.trim().to_ascii_lowercase();
+        !matches!(value.as_str(), "0" | "false" | "off" | "no")
+    })
 }
 
 fn empty_response(_locale: &str, cache_ttl_secs: u64, error: Option<String>) -> NewsResponse {
