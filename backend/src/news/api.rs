@@ -144,6 +144,8 @@ impl NewsState {
             self.fetcher.fetch_itc_linkedin(),
             self.fetcher.fetch_itc_x()
         );
+        let linkedin_ok = itc_linkedin.error.is_none();
+        let x_ok = itc_x.error.is_none();
         let mut response = NewsResponse {
             fetched_at: Utc::now().to_rfc3339(),
             cache_ttl_secs: self.cache_ttl_secs,
@@ -166,7 +168,13 @@ impl NewsState {
             cached.as_ref().map(|value| &value.feeds.itc_x),
         )
         .await;
-        self.cache.put(response.clone()).await;
+        // Only a successful source starts the live TTL. Total failure stays fallback so
+        // the next request can retry instead of waiting out the full cache lifetime.
+        if linkedin_ok || x_ok {
+            self.cache.put(response.clone()).await;
+        } else {
+            self.cache.put_fallback(response.clone()).await;
+        }
         Ok(response)
     }
 
@@ -418,6 +426,99 @@ mod tests {
             .restore_failed_feed("linkedin", &mut successful, Some(&archived))
             .await;
         assert_eq!(successful.items, []);
+        drop(state);
+        tokio::fs::remove_file(path).await.expect("remove archive");
+    }
+
+    #[tokio::test]
+    async fn total_live_failure_serves_archive_without_starting_live_ttl() {
+        let path = std::env::temp_dir().join(format!(
+            "news-total-fail-{}-{}.db",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap()
+        ));
+        let mut state = NewsState::without_archive();
+        state.archive = NewsArchive::from_path(&path).await;
+        let archived = NewsFeed {
+            items: vec![super::super::types::NewsItem {
+                id: "7001".into(),
+                text: "From archive".into(),
+                url: "https://example.com/a".into(),
+                published_at: Some("2026-08-25T12:00:00Z".into()),
+            }],
+            profile_url: "https://example.com/li".into(),
+            error: None,
+        };
+        let mut seeded = empty_response("en", DEFAULT_CACHE_TTL_SECS, None);
+        seeded.feeds.itc_linkedin = archived.clone();
+        seeded.feeds.itc_x = NewsFeed {
+            items: vec![super::super::types::NewsItem {
+                id: "7002".into(),
+                text: "X archive".into(),
+                url: "https://example.com/x".into(),
+                published_at: Some("2026-08-25T13:00:00Z".into()),
+            }],
+            profile_url: "https://example.com/x".into(),
+            error: None,
+        };
+        state.archive.upsert_week("en", &seeded).await;
+        state.cache.put_fallback(seeded.clone()).await;
+
+        // Simulate refresh() after both live sources failed: restore then cache.
+        let mut response = NewsResponse {
+            fetched_at: Utc::now().to_rfc3339(),
+            cache_ttl_secs: DEFAULT_CACHE_TTL_SECS,
+            feeds: NewsFeeds {
+                itc_linkedin: NewsFeed {
+                    items: vec![],
+                    profile_url: archived.profile_url.clone(),
+                    error: Some("linkedin down".into()),
+                },
+                itc_x: NewsFeed {
+                    items: vec![],
+                    profile_url: "https://example.com/x".into(),
+                    error: Some("x down".into()),
+                },
+            },
+        };
+        let cached = state.cache.get_stale().await;
+        state
+            .restore_failed_feed(
+                "linkedin",
+                &mut response.feeds.itc_linkedin,
+                cached.as_ref().map(|value| &value.feeds.itc_linkedin),
+            )
+            .await;
+        state
+            .restore_failed_feed(
+                "x",
+                &mut response.feeds.itc_x,
+                cached.as_ref().map(|value| &value.feeds.itc_x),
+            )
+            .await;
+        let linkedin_ok = response.feeds.itc_linkedin.error.is_none();
+        let x_ok = response.feeds.itc_x.error.is_none();
+        assert!(!linkedin_ok && !x_ok);
+        if linkedin_ok || x_ok {
+            state.cache.put(response.clone()).await;
+        } else {
+            state.cache.put_fallback(response.clone()).await;
+        }
+
+        assert!(
+            state
+                .cache
+                .get_fresh(Duration::from_secs(DEFAULT_CACHE_TTL_SECS))
+                .await
+                .is_none(),
+            "total live failure must not start the live TTL"
+        );
+        let fallback = state.cache.get_fallback().await.expect("fallback");
+        assert_eq!(fallback.feeds.itc_linkedin.items.len(), 1);
+        assert_eq!(fallback.feeds.itc_x.items.len(), 1);
+        assert!(fallback.feeds.itc_linkedin.error.is_some());
+        assert!(fallback.feeds.itc_x.error.is_some());
+
         drop(state);
         tokio::fs::remove_file(path).await.expect("remove archive");
     }
