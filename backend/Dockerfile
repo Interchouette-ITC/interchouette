@@ -20,7 +20,7 @@ RUN cargo build --release \
 FROM ${RUNTIME_IMAGE} AS runtime
 
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ca-certificates tor chromium chromium-sandbox xvfb xauth \
+  && apt-get install -y --no-install-recommends ca-certificates tor chromium chromium-sandbox xvfb xauth tini \
   && rm -rf /var/lib/apt/lists/* \
   && useradd --system --uid 10001 --home /app --shell /usr/sbin/nologin chat
 
@@ -39,4 +39,6 @@ ENV CORS_ORIGIN=https://interchouette.net \
     SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 
 EXPOSE 8080
+# tini reaps orphaned Chromium/Xvfb children so they do not accumulate as zombies under PID 1.
+ENTRYPOINT ["tini", "--"]
 CMD ["interchouette-chat"]

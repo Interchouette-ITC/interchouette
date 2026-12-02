@@ -12,6 +12,7 @@ use super::parse_linkedin::{is_linkedin_authwall, parse_linkedin};
 use super::parse_x::parse_x;
 use super::tor::Tor;
 use super::types::NewsFeed;
+use super::xvfb::Xvfb;
 
 const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 const BROWSER_SCRIPT: &str = include_str!("browser.cjs");
@@ -123,24 +124,44 @@ impl NewsFetcher {
         url: &str,
         socks_addr: std::net::SocketAddr,
     ) -> Result<String, String> {
-        let display = std::env::var_os("DISPLAY").filter(|value| !value.is_empty());
-        let virtual_display = display.is_none();
+        let host_display = std::env::var_os("DISPLAY").filter(|value| !value.is_empty());
+        let mut xvfb = None;
+        let display = match host_display {
+            Some(display) => display,
+            None => {
+                let server = Xvfb::start().await?;
+                let display = server.display().to_string().into();
+                xvfb = Some(server);
+                display
+            }
+        };
         tracing::info!(
-            virtual_display,
+            virtual_display = xvfb.is_some(),
             "starting Puppeteer for LinkedIn through Tor"
         );
-        let mut command = if display.is_some() {
-            Command::new("node")
-        } else {
-            let mut command = Command::new("xvfb-run");
-            command.args(["-a", "node"]);
-            command
+        let result = self.run_browser_process(url, socks_addr, &display).await;
+        let stop_result = match xvfb.as_mut() {
+            Some(server) => server.stop().await,
+            None => Ok(()),
         };
+        match (result, stop_result) {
+            (result, Ok(())) => result,
+            (Ok(_), Err(err)) => Err(err),
+            (Err(fetch_err), Err(stop_err)) => Err(format!("{fetch_err}; {stop_err}")),
+        }
+    }
+
+    async fn run_browser_process(
+        &self,
+        url: &str,
+        socks_addr: std::net::SocketAddr,
+        display: &std::ffi::OsStr,
+    ) -> Result<String, String> {
+        let mut command = Command::new("node");
         command.env_clear();
         for key in [
             "PATH",
             "HOME",
-            "DISPLAY",
             "XAUTHORITY",
             "XDG_RUNTIME_DIR",
             "WAYLAND_DISPLAY",
@@ -150,6 +171,7 @@ impl NewsFetcher {
                 command.env(key, value);
             }
         }
+        command.env("DISPLAY", display);
         command.env("NEWS_BROWSER_MODULE_DIR", env!("CARGO_MANIFEST_DIR"));
         let input = serde_json::to_vec(&serde_json::json!({
             "url": url,
@@ -163,8 +185,10 @@ impl NewsFetcher {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true)
+            .process_group(0)
             .spawn()
             .map_err(|err| format!("LinkedIn browser start failed: {err}"))?;
+        let browser_pgid = child.id();
         let stderr = child
             .stderr
             .take()
@@ -180,6 +204,13 @@ impl NewsFetcher {
             .map_err(|err| format!("LinkedIn browser input failed: {err}"))?;
         drop(stdin);
         let output = child.wait_with_output().await;
+        // Chromium helpers can outlive node; tear down the process group.
+        if let Some(pid) = browser_pgid {
+            let _ = Command::new("kill")
+                .args(["-KILL", &format!("-{pid}")])
+                .status()
+                .await;
+        }
         let stderr = stderr_task
             .await
             .map_err(|err| format!("LinkedIn browser log task failed: {err}"))??;
