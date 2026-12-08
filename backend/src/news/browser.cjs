@@ -32,7 +32,7 @@ async function closeBrowser(browser) {
 async function main() {
   let input = "";
   for await (const chunk of process.stdin) input += chunk;
-  const { url, socksAddr, cookie, headless = true } = JSON.parse(input);
+  const { url, socksAddr, headless = true } = JSON.parse(input);
   const browser = await puppeteer.launch({
     executablePath:
       process.env.PUPPETEER_EXECUTABLE_PATH || "/usr/bin/chromium",
@@ -52,15 +52,6 @@ async function main() {
   try {
     console.error("Puppeteer: Chromium launched");
     const page = await browser.newPage();
-    if (cookie) {
-      await browser.setCookie({
-        name: "li_at",
-        value: cookie,
-        domain: ".linkedin.com",
-        path: "/",
-        secure: true,
-      });
-    }
     let status;
     page.on("response", (response) => {
       if (
