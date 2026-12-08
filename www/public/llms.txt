@@ -40,7 +40,7 @@ When the browser supports WebMCP, this site registers tools via Angular (runtime
 - `open_public_page` - navigate this tab to a public page
 - `get_remote_mcp` - official Streamable HTTP MCP endpoint (not in-page WebMCP); use for full corpus search
 - `list_knowledge_topics` - knowledge slug/title index; document bodies and FTS stay on remote MCP
-- `get_news` - ITC LinkedIn and X posts from API `GET /v1/news` (JSON cached about every 4 hours)
+- `get_news` - ITC LinkedIn and X posts from API `GET /v1/news` (JSON refreshed about once a day)
 
 When the chat widget is enabled:
 
@@ -64,7 +64,7 @@ Site API host (`https://api.interchouette.net`): chat HTTP, news, health.
 - Documented routes: `GET /health`, `GET /ready`, `GET /v1/presence`, `GET /v1/news`, `GET /v1/news/rss.xml`, `GET /v1/news/atom.xml`
 - Session, WebSocket, and booking HTTP endpoints are private (not in the public OpenAPI)
 
-News (JSON + RSS + Atom) uses the same in-memory cache (about every 4 hours):
+News (JSON + RSS + Atom) uses the same in-memory cache (refreshed about once a day):
 
 - JSON: https://api.interchouette.net/v1/news
 - RSS: https://api.interchouette.net/v1/news/rss.xml

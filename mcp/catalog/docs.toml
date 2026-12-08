@@ -173,7 +173,7 @@ title = "News RSS and Atom feeds"
 body = """
 Interchouette publishes ITC LinkedIn and X posts on https://interchouette.net/news.
 
-Live API (about every 4 hours):
+Live API (refreshed about once a day):
 - JSON: https://api.interchouette.net/v1/news
 - RSS: https://api.interchouette.net/v1/news/rss.xml
 - Atom: https://api.interchouette.net/v1/news/atom.xml

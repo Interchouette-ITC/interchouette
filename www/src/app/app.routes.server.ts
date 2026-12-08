@@ -18,7 +18,7 @@ function archiveWeekIds(): string[] {
   }
 }
 
-/** Build-time prerender for static host (CDN). Nightly deploy refreshes news/archive HTML. */
+/** Build-time prerender for static host (CDN); news/archive pages then load live data from the API. */
 export const serverRoutes: ServerRoute[] = [
   { path: '', renderMode: RenderMode.Prerender },
   { path: 'news', renderMode: RenderMode.Prerender },
