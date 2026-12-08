@@ -21,7 +21,6 @@ const BROWSER_SCRIPT: &str = include_str!("browser.cjs");
 #[derive(Clone)]
 pub struct NewsFetcher {
     http: Client,
-    linkedin_li_at: Option<String>,
     fetch_limit: usize,
 }
 
@@ -36,13 +35,9 @@ impl NewsFetcher {
         self.fetch_limit
     }
 
-    /// Build from environment (`LINKEDIN_LI_AT`, `NEWS_FETCH_LIMIT`).
+    /// Build from environment (`NEWS_FETCH_LIMIT`).
     #[must_use]
     pub fn from_env() -> Self {
-        let linkedin_li_at = std::env::var("LINKEDIN_LI_AT")
-            .ok()
-            .map(|v| v.trim().to_string())
-            .filter(|v| !v.is_empty());
         let fetch_limit = std::env::var("NEWS_FETCH_LIMIT")
             .ok()
             .and_then(|v| v.parse().ok())
@@ -52,11 +47,7 @@ impl NewsFetcher {
             .timeout(Duration::from_secs(25))
             .build()
             .unwrap_or_else(|_| Client::new());
-        Self {
-            http,
-            linkedin_li_at,
-            fetch_limit,
-        }
+        Self { http, fetch_limit }
     }
 
     /// Fetch and parse ITC company `LinkedIn` posts.
@@ -184,7 +175,6 @@ impl NewsFetcher {
         let input = serde_json::to_vec(&serde_json::json!({
             "url": url,
             "socksAddr": socks_addr.to_string(),
-            "cookie": self.linkedin_li_at,
             "headless": headless,
         }))
         .map_err(|err| format!("LinkedIn browser input failed: {err}"))?;
