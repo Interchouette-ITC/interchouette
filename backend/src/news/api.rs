@@ -1,6 +1,7 @@
 //! News HTTP routes and refresh orchestration.
 
-use std::{sync::Arc, time::Duration};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderValue, StatusCode, header};
@@ -19,12 +20,15 @@ use super::fetch::NewsFetcher;
 use super::types::{NewsFeed, NewsFeeds, NewsResponse};
 
 const DEFAULT_CACHE_TTL_SECS: u64 = 86_400;
+/// Minimum gap between live scrape attempts, so failures never relaunch Tor/Chromium per request.
+const REFRESH_RETRY_AFTER: Duration = Duration::from_hours(1);
 
 /// Shared news runtime state.
 #[derive(Clone)]
 pub struct NewsState {
     cache: NewsCache,
     refresh_lock: Arc<Mutex<()>>,
+    last_refresh_attempt: Arc<std::sync::Mutex<Option<Instant>>>,
     fetcher: NewsFetcher,
     archive: NewsArchive,
     cache_ttl_secs: u64,
@@ -40,6 +44,7 @@ impl NewsState {
         Self {
             cache: NewsCache::default(),
             refresh_lock: Arc::new(Mutex::new(())),
+            last_refresh_attempt: Arc::default(),
             fetcher: NewsFetcher::from_env(),
             archive: NewsArchive::from_env().await,
             cache_ttl_secs,
@@ -52,6 +57,7 @@ impl NewsState {
         Self {
             cache: NewsCache::default(),
             refresh_lock: Arc::new(Mutex::new(())),
+            last_refresh_attempt: Arc::default(),
             fetcher: NewsFetcher::from_env(),
             archive: NewsArchive::default(),
             cache_ttl_secs: DEFAULT_CACHE_TTL_SECS,
@@ -93,36 +99,48 @@ impl NewsState {
         true
     }
 
+    /// Never blocks on a live scrape: serve cached/archived data now and refresh
+    /// in the background (one at a time, at most once per `REFRESH_RETRY_AFTER`).
     async fn load(&self, locale: &str) -> NewsResponse {
         let ttl = Duration::from_secs(self.cache_ttl_secs);
         if let Some(cached) = self.cache.get_fresh(ttl).await {
             return cached;
         }
-        let _refresh_guard = self.refresh_lock.lock().await;
-        if let Some(cached) = self.cache.get_fresh(ttl).await {
-            return cached;
-        }
-        if !live_scrape_enabled() {
+        if live_scrape_enabled() {
+            self.spawn_refresh_if_due(locale);
+            if let Some(stale) = self.cache.get_stale().await {
+                return stale;
+            }
             return self
-                .fallback_or_empty(locale, "news live scrape disabled")
+                .fallback_or_empty(locale, "news refresh in progress")
                 .await;
         }
-        match self.refresh(locale).await {
-            Ok(response) => response,
-            Err(err) => {
-                if let Some(stale) = self.cache.get_stale().await {
-                    warn!(error = %err, locale, "news refresh failed; serving fallback");
-                    return stale;
-                }
-                let _ = self.seed_fallback_from_archive().await;
-                if let Some(from_archive) = self.cache.get_fallback().await {
-                    warn!(error = %err, locale, "news refresh failed; serving archive");
-                    return from_archive;
-                }
-                warn!(error = %err, locale, "news refresh failed; returning empty feeds");
-                empty_response(locale, self.cache_ttl_secs, Some(err))
+        self.fallback_or_empty(locale, "news live scrape disabled")
+            .await
+    }
+
+    fn spawn_refresh_if_due(&self, locale: &str) {
+        let Ok(guard) = Arc::clone(&self.refresh_lock).try_lock_owned() else {
+            return;
+        };
+        {
+            let mut last = self
+                .last_refresh_attempt
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if last.is_some_and(|at| at.elapsed() < REFRESH_RETRY_AFTER) {
+                return;
             }
+            *last = Some(Instant::now());
         }
+        let state = self.clone();
+        let locale = locale.to_owned();
+        tokio::spawn(async move {
+            let _guard = guard;
+            if let Err(err) = state.refresh(&locale).await {
+                warn!(error = %err, locale, "news background refresh failed");
+            }
+        });
     }
 
     async fn fallback_or_empty(&self, locale: &str, reason: &str) -> NewsResponse {
@@ -566,26 +584,30 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn concurrent_locales_share_an_in_progress_refresh() {
+    async fn load_does_not_wait_for_an_in_progress_refresh() {
         let state = NewsState::without_archive();
-        let guard = state.refresh_lock.lock().await;
-        let en = {
-            let state = state.clone();
-            tokio::spawn(async move { state.load("en").await })
-        };
-        let fr = {
-            let state = state.clone();
-            tokio::spawn(async move { state.load("fr").await })
-        };
-        tokio::task::yield_now().await;
-        let response = empty_response("en", DEFAULT_CACHE_TTL_SECS, None);
-        state.cache.put(response.clone()).await;
-        drop(guard);
-        let (en, fr) = tokio::time::timeout(Duration::from_secs(2), async { tokio::join!(en, fr) })
+        let fallback = empty_response("en", DEFAULT_CACHE_TTL_SECS, None);
+        state.cache.put_fallback(fallback.clone()).await;
+        let _guard = state.refresh_lock.lock().await;
+        let served = tokio::time::timeout(Duration::from_secs(2), state.load("en"))
             .await
-            .expect("waiting requests should reuse the shared cache");
-        assert_eq!(en.unwrap(), response);
-        assert_eq!(fr.unwrap(), response);
+            .expect("requests must not block on a live scrape");
+        assert_eq!(served, fallback);
+    }
+
+    #[tokio::test]
+    async fn recent_attempt_does_not_relaunch_scrape() {
+        let state = NewsState::without_archive();
+        *state.last_refresh_attempt.lock().unwrap() = Some(Instant::now());
+        state
+            .cache
+            .put_fallback(empty_response("en", DEFAULT_CACHE_TTL_SECS, None))
+            .await;
+        let _ = state.load("en").await;
+        assert!(
+            state.refresh_lock.try_lock().is_ok(),
+            "no background refresh may start inside the retry window"
+        );
     }
 
     #[tokio::test]
