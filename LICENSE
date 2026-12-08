@@ -4,17 +4,38 @@ Parameters
 
 Licensor: Interchouette-ITC
 Licensed Work: Interchouette
-The Licensed Work is (c) 2026 Interchouette-ITC
+The Licensed Work is (C) 2026 Interchouette-ITC
 
-Additional Use Grant: You may use the Licensed Work in production for your own
-                      personal or internal site, MCP, or chat deployment.
-                      You may not use the Licensed Work to offer a competing
-                      hosted site, knowledge MCP, or website chat service to
-                      third parties.
+Additional Use Grant: You may use the Licensed Work in production solely for
+your own personal site, MCP, or chat deployment or for
+internal use within your organization, provided such use
+is not Commercial Exploitation (as defined below).
 
-Change Date: 2030-09-02
+                      You may copy, modify, create derivative works of,
+                      redistribute, and make non-production use of the Licensed
+                      Work for learning, research, development, testing, and
+                      contribution back to the Licensor's public repository.
 
-Change License: Apache License, Version 2.0
+                      "Commercial Exploitation" means any use that:
+                      (a) offers the Licensed Work, or any derivative work or
+                          service whose value substantially derives from the
+                          Licensed Work, as a hosted, managed, or software-as-a-
+                          service site, knowledge MCP, or website chat platform
+                          to third parties;
+                      (b) white-labels, rebrands, or sublicenses the Licensed
+                          Work or derivative works as a product for resale or
+                          distribution to third parties; or
+                      (c) sells, licenses for a fee, or otherwise monetizes
+                          access to the Licensed Work or derivative works as a
+                          standalone product or as a material component of a
+                          commercial offering.
+
+                      This license is source-available. It is not an Open
+                      Source license as defined by the Open Source Initiative.
+
+Change Date: 2099-01-01
+
+Change License: Apache License Version 2.0
 
 ---
 
