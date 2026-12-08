@@ -793,46 +793,40 @@ fn booking_chip_opening_reply(
     schedule_url: Option<&str>,
     slot_mins: u32,
 ) -> String {
-    match locale {
-        ChatLocale::En => match schedule_url {
-            Some(url) => format!(
-                "Happy to schedule a meeting. Two options:\n\
-                 1) I book for you here — reply with first name, last name, email, and a start \
-                 time ({slot_mins} min, Mon-Sat 10:00-22:00 Amsterdam time).\n\
-                 2) You pick a slot yourself: {url}\n\
-                 Which do you prefer?"
-            ),
-            None => format!(
-                "Happy to schedule a meeting. Reply with first name, last name, email, and a \
-                 start time ({slot_mins} min, Mon-Sat 10:00-22:00 Amsterdam time)."
-            ),
-        },
-        ChatLocale::Fr => match schedule_url {
-            Some(url) => format!(
-                "Avec plaisir pour un rendez-vous. Deux options :\n\
-                 1) Je reserve ici — repondez avec prenom, nom, e-mail et heure de debut \
-                 ({slot_mins} min, lun-sam 10:00-22:00 heure d'Amsterdam).\n\
-                 2) Vous choisissez un creneau : {url}\n\
-                 Que preferez-vous ?"
-            ),
-            None => format!(
-                "Avec plaisir pour un rendez-vous. Repondez avec prenom, nom, e-mail et heure \
-                 de debut ({slot_mins} min, lun-sam 10:00-22:00 heure d'Amsterdam)."
-            ),
-        },
-        ChatLocale::Nl => match schedule_url {
-            Some(url) => format!(
-                "Graag een afspraak. Twee opties:\n\
-                 1) Ik boek hier — stuur voornaam, achternaam, e-mail en starttijd \
-                 ({slot_mins} min, ma-za 10:00-22:00 Amsterdamse tijd).\n\
-                 2) Kies zelf een slot: {url}\n\
-                 Wat heeft je voorkeur?"
-            ),
-            None => format!(
-                "Graag een afspraak. Stuur voornaam, achternaam, e-mail en starttijd \
-                 ({slot_mins} min, ma-za 10:00-22:00 Amsterdamse tijd)."
-            ),
-        },
+    match (locale, schedule_url) {
+        (ChatLocale::En, Some(url)) => format!(
+            "Happy to schedule a meeting. Two options:\n\
+             1) I book for you here — reply with first name, last name, email, and a start \
+             time ({slot_mins} min, Mon-Sat 10:00-22:00 Amsterdam time).\n\
+             2) You pick a slot yourself: {url}\n\
+             Which do you prefer?"
+        ),
+        (ChatLocale::En, None) => format!(
+            "Happy to schedule a meeting. Reply with first name, last name, email, and a \
+             start time ({slot_mins} min, Mon-Sat 10:00-22:00 Amsterdam time)."
+        ),
+        (ChatLocale::Fr, Some(url)) => format!(
+            "Avec plaisir pour un rendez-vous. Deux options :\n\
+             1) Je reserve ici — repondez avec prenom, nom, e-mail et heure de debut \
+             ({slot_mins} min, lun-sam 10:00-22:00 heure d'Amsterdam).\n\
+             2) Vous choisissez un creneau : {url}\n\
+             Que preferez-vous ?"
+        ),
+        (ChatLocale::Fr, None) => format!(
+            "Avec plaisir pour un rendez-vous. Repondez avec prenom, nom, e-mail et heure \
+             de debut ({slot_mins} min, lun-sam 10:00-22:00 heure d'Amsterdam)."
+        ),
+        (ChatLocale::Nl, Some(url)) => format!(
+            "Graag een afspraak. Twee opties:\n\
+             1) Ik boek hier — stuur voornaam, achternaam, e-mail en starttijd \
+             ({slot_mins} min, ma-za 10:00-22:00 Amsterdamse tijd).\n\
+             2) Kies zelf een slot: {url}\n\
+             Wat heeft je voorkeur?"
+        ),
+        (ChatLocale::Nl, None) => format!(
+            "Graag een afspraak. Stuur voornaam, achternaam, e-mail en starttijd \
+             ({slot_mins} min, ma-za 10:00-22:00 Amsterdamse tijd)."
+        ),
     }
 }
 

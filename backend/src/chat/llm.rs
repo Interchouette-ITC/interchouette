@@ -14,7 +14,7 @@ use crate::chat::locale::ChatLocale;
 use crate::chat::sessions::ChatLine;
 
 const DEFAULT_MCP_URL: &str = "https://mcp.interchouette.net/";
-/// Fallback when the configured `OPENROUTER_MODEL` has been delisted on OpenRouter.
+/// Fallback when the configured `OPENROUTER_MODEL` has been delisted on `OpenRouter`.
 const FALLBACK_OPENROUTER_MODEL: &str = "google/gemini-3.8-flash";
 const MCP_SEARCH_TOOL: &str = "search";
 const MCP_GET_DOC_TOOL: &str = "get_doc_by_slug";
