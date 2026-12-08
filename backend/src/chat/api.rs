@@ -722,32 +722,19 @@ async fn handle_away(state: &ChatState, session: &Session, session_id: &str, tex
         .get(session_id)
         .await
         .and_then(|s| s.visitor_email);
-    // Booking chip: fixed opening reply. Do not call the LLM — reasoning models have been
-    // truncating mid-markdown ("1. **") when max_tokens is eaten by hidden reasoning.
-    let raw_reply = if is_booking_chip_shortcut(text, session.locale) {
-        booking_chip_opening_reply(
+    let calendar_context = away_calendar_context(state, text).await;
+    let playlist_nudge = crate::chat::playlist::playlist_nudge_note(&lines);
+    let raw_reply = state
+        .away
+        .reply(
+            text,
             session.locale,
-            std::env::var("BOOKING_SCHEDULE_URL")
-                .ok()
-                .filter(|s| !s.is_empty())
-                .as_deref(),
-            crate::chat::calendar::slot_minutes(),
+            &lines,
+            email.as_deref(),
+            calendar_context.as_deref(),
+            playlist_nudge,
         )
-    } else {
-        let calendar_context = away_calendar_context(state, text).await;
-        let playlist_nudge = crate::chat::playlist::playlist_nudge_note(&lines);
-        state
-            .away
-            .reply(
-                text,
-                session.locale,
-                &lines,
-                email.as_deref(),
-                calendar_context.as_deref(),
-                playlist_nudge,
-            )
-            .await
-    };
+        .await;
     state
         .hub
         .publish(
@@ -784,49 +771,6 @@ fn is_booking_chip_shortcut(text: &str, locale: ChatLocale) -> bool {
         ChatLocale::En => trimmed.eq_ignore_ascii_case("Book a meeting"),
         ChatLocale::Fr => trimmed.eq_ignore_ascii_case("Prendre rendez-vous"),
         ChatLocale::Nl => trimmed.eq_ignore_ascii_case("Afspraak maken"),
-    }
-}
-
-/// Stable first reply for the booking chip (no LLM).
-fn booking_chip_opening_reply(
-    locale: ChatLocale,
-    schedule_url: Option<&str>,
-    slot_mins: u32,
-) -> String {
-    match (locale, schedule_url) {
-        (ChatLocale::En, Some(url)) => format!(
-            "Happy to schedule a meeting. Two options:\n\
-             1) I book for you here — reply with first name, last name, email, and a start \
-             time ({slot_mins} min, Mon-Sat 10:00-22:00 Amsterdam time).\n\
-             2) You pick a slot yourself: {url}\n\
-             Which do you prefer?"
-        ),
-        (ChatLocale::En, None) => format!(
-            "Happy to schedule a meeting. Reply with first name, last name, email, and a \
-             start time ({slot_mins} min, Mon-Sat 10:00-22:00 Amsterdam time)."
-        ),
-        (ChatLocale::Fr, Some(url)) => format!(
-            "Avec plaisir pour un rendez-vous. Deux options :\n\
-             1) Je reserve ici — repondez avec prenom, nom, e-mail et heure de debut \
-             ({slot_mins} min, lun-sam 10:00-22:00 heure d'Amsterdam).\n\
-             2) Vous choisissez un creneau : {url}\n\
-             Que preferez-vous ?"
-        ),
-        (ChatLocale::Fr, None) => format!(
-            "Avec plaisir pour un rendez-vous. Repondez avec prenom, nom, e-mail et heure \
-             de debut ({slot_mins} min, lun-sam 10:00-22:00 heure d'Amsterdam)."
-        ),
-        (ChatLocale::Nl, Some(url)) => format!(
-            "Graag een afspraak. Twee opties:\n\
-             1) Ik boek hier — stuur voornaam, achternaam, e-mail en starttijd \
-             ({slot_mins} min, ma-za 10:00-22:00 Amsterdamse tijd).\n\
-             2) Kies zelf een slot: {url}\n\
-             Wat heeft je voorkeur?"
-        ),
-        (ChatLocale::Nl, None) => format!(
-            "Graag een afspraak. Stuur voornaam, achternaam, e-mail en starttijd \
-             ({slot_mins} min, ma-za 10:00-22:00 Amsterdamse tijd)."
-        ),
     }
 }
 
@@ -935,19 +879,6 @@ mod tests {
         assert!(is_booking_chip_shortcut("Afspraak maken", ChatLocale::Nl));
         assert!(!is_booking_chip_shortcut("Book a meeting", ChatLocale::Fr));
         assert!(!is_booking_chip_shortcut("Book meeting", ChatLocale::En));
-    }
-
-    #[test]
-    fn booking_chip_opening_lists_both_paths_when_url_set() {
-        let reply = booking_chip_opening_reply(
-            ChatLocale::En,
-            Some("https://calendar.app.google/example"),
-            45,
-        );
-        assert!(reply.contains("Two options"));
-        assert!(reply.contains("https://calendar.app.google/example"));
-        assert!(reply.contains("45 min"));
-        assert!(!reply.contains("**"));
     }
 
     #[tokio::test]

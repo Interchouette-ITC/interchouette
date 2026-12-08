@@ -14,8 +14,6 @@ use crate::chat::locale::ChatLocale;
 use crate::chat::sessions::ChatLine;
 
 const DEFAULT_MCP_URL: &str = "https://mcp.interchouette.net/";
-/// Fallback when the configured `OPENROUTER_MODEL` has been delisted on `OpenRouter`.
-const FALLBACK_OPENROUTER_MODEL: &str = "google/gemini-3.8-flash";
 const MCP_SEARCH_TOOL: &str = "search";
 const MCP_GET_DOC_TOOL: &str = "get_doc_by_slug";
 const MCP_GET_NEWS_TOOL: &str = "get_news";
@@ -78,7 +76,6 @@ impl AwayBrain {
             .unwrap_or_else(|| panic!("OPENROUTER_API_KEY is required"));
         let model = required_env("OPENROUTER_MODEL")
             .unwrap_or_else(|| panic!("OPENROUTER_MODEL is required"));
-        tracing::info!(%model, "away OpenRouter model");
         let client = reqwest::Client::builder()
             .timeout(std::time::Duration::from_secs(45))
             .build()
@@ -132,7 +129,14 @@ impl AwayBrain {
             context.push_str(radio);
         }
         match self
-            .complete_away(&context, visitor_text, locale, history, visitor_email)
+            .call_openrouter(
+                &self.openrouter_key,
+                &context,
+                visitor_text,
+                locale,
+                history,
+                visitor_email,
+            )
             .await
         {
             Ok(text) if !text.trim().is_empty() => {
@@ -150,50 +154,6 @@ impl AwayBrain {
                 tracing::warn!(error = %err, "openrouter failed; MCP snippet fallback");
                 rag_fallback(&context, visitor_text, locale)
             }
-        }
-    }
-
-    async fn complete_away(
-        &self,
-        context: &str,
-        visitor_text: &str,
-        locale: ChatLocale,
-        history: &[ChatLine],
-        visitor_email: Option<&str>,
-    ) -> anyhow::Result<String> {
-        match self
-            .call_openrouter(
-                &self.model,
-                context,
-                visitor_text,
-                locale,
-                history,
-                visitor_email,
-            )
-            .await
-        {
-            Ok(text) => Ok(text),
-            Err(err)
-                if openrouter_model_unavailable(&err)
-                    && self.model != FALLBACK_OPENROUTER_MODEL =>
-            {
-                tracing::warn!(
-                    error = %err,
-                    configured = %self.model,
-                    fallback = FALLBACK_OPENROUTER_MODEL,
-                    "configured OpenRouter model unavailable; retrying fallback"
-                );
-                self.call_openrouter(
-                    FALLBACK_OPENROUTER_MODEL,
-                    context,
-                    visitor_text,
-                    locale,
-                    history,
-                    visitor_email,
-                )
-                .await
-            }
-            Err(err) => Err(err),
         }
     }
 
@@ -390,7 +350,7 @@ impl AwayBrain {
 
     async fn call_openrouter(
         &self,
-        model: &str,
+        key: &str,
         context: &str,
         visitor_text: &str,
         locale: ChatLocale,
@@ -400,13 +360,12 @@ impl AwayBrain {
         let resp = self
             .client
             .post("https://openrouter.ai/api/v1/chat/completions")
-            .bearer_auth(&self.openrouter_key)
+            .bearer_auth(key)
             .header("HTTP-Referer", "https://interchouette.net/")
             .header("X-Title", "Interchouette chat")
             .json(&json!({
-                "model": model,
-                // Gemini Flash on OpenRouter counts reasoning toward max_tokens; keep headroom.
-                "max_tokens": 4096,
+                "model": self.model,
+                "max_tokens": 480,
                 "messages": completion_messages(
                     locale,
                     context,
@@ -422,44 +381,11 @@ impl AwayBrain {
         if !status.is_success() {
             anyhow::bail!("openrouter HTTP {status}: {body}");
         }
-        extract_openrouter_content(&body)
-            .ok_or_else(|| anyhow::anyhow!("openrouter missing content: {body}"))
+        body["choices"][0]["message"]["content"]
+            .as_str()
+            .map(str::to_string)
+            .ok_or_else(|| anyhow::anyhow!("openrouter missing content"))
     }
-}
-
-fn openrouter_model_unavailable(err: &anyhow::Error) -> bool {
-    let msg = err.to_string().to_ascii_lowercase();
-    msg.contains("no longer available")
-        || msg.contains("no endpoints found")
-        || msg.contains("no provider serves this model")
-        || (msg.contains("openrouter http 404") && msg.contains("model"))
-}
-
-fn extract_openrouter_content(body: &Value) -> Option<String> {
-    let content = &body["choices"][0]["message"]["content"];
-    if let Some(text) = content.as_str() {
-        let trimmed = text.trim();
-        if !trimmed.is_empty() {
-            return Some(trimmed.to_string());
-        }
-    }
-    if let Some(parts) = content.as_array() {
-        let joined: String = parts
-            .iter()
-            .filter_map(|part| {
-                part["text"]
-                    .as_str()
-                    .or_else(|| part.as_str())
-                    .map(str::trim)
-                    .filter(|s| !s.is_empty())
-            })
-            .collect::<Vec<_>>()
-            .join("\n");
-        if !joined.is_empty() {
-            return Some(joined);
-        }
-    }
-    None
 }
 
 fn parse_sse_jsonrpc(body: &str) -> anyhow::Result<Value> {
@@ -879,42 +805,6 @@ mod tests {
             .await;
         assert!(reply.contains("ITCy"));
         assert!(reply.contains("Gregory") || reply.contains("Rust"));
-    }
-
-    #[test]
-    fn extracts_openrouter_string_or_parts() {
-        let as_str = json!({
-            "choices": [{ "message": { "content": "  hello  " } }]
-        });
-        assert_eq!(
-            extract_openrouter_content(&as_str).as_deref(),
-            Some("hello")
-        );
-        let as_parts = json!({
-            "choices": [{
-                "message": {
-                    "content": [
-                        { "type": "text", "text": "hi" },
-                        { "type": "text", "text": "there" }
-                    ]
-                }
-            }]
-        });
-        assert_eq!(
-            extract_openrouter_content(&as_parts).as_deref(),
-            Some("hi\nthere")
-        );
-    }
-
-    #[test]
-    fn detects_delisted_openrouter_model() {
-        let err = anyhow::anyhow!(
-            "openrouter HTTP 404 Not Found: {{\"error\":{{\"message\":\"google/gemini-2.5-flash is no longer available on OpenRouter: no provider serves this model anymore.\"}}}}"
-        );
-        assert!(openrouter_model_unavailable(&err));
-        assert!(!openrouter_model_unavailable(&anyhow::anyhow!(
-            "openrouter HTTP 429: rate limited"
-        )));
     }
 
     #[test]
