@@ -111,7 +111,9 @@ impl NewsState {
             if let Some(stale) = self.cache.get_stale().await {
                 return stale;
             }
-            return self.fallback_or_empty(locale, "news refresh in progress").await;
+            return self
+                .fallback_or_empty(locale, "news refresh in progress")
+                .await;
         }
         self.fallback_or_empty(locale, "news live scrape disabled")
             .await
