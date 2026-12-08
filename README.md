@@ -78,7 +78,7 @@ cd www
 npm run ci
 ```
 
-CI (GitHub Actions on `dev` / PRs into `dev`, **only when `www/**` or this workflow changes**): Prettier, `npm audit --audit-level=high`, production build + prerender, unit tests, and a static publish layout check (including MCP discovery files). Pin Node with `www/.nvmrc` (**24.19.0**). On push to `dev` after those steps succeed, CI calls the static-site Render deploy hook (`RENDER_DEPLOY_HOOK_URL` org secret). Keep Render Auto-Deploy **Off** so only that hook triggers production. Commits that only update `db/news.db` do **not** run this workflow.
+CI (GitHub Actions on `dev` / PRs into `dev`, **only when `www/**`or this workflow changes**): Prettier,`npm audit --audit-level=high`, production build + prerender, unit tests, and a static publish layout check (including MCP discovery files). Pin Node with `www/.nvmrc`(**24.19.0**). On push to`dev` after those steps succeed, CI calls the static-site Render deploy hook (`RENDER_DEPLOY_HOOK_URL`org secret). Keep Render Auto-Deploy **Off** so only that hook triggers production. Commits that only update`db/news.db` do **not** run this workflow.
 
 Chat API (`api.interchouette.net`): Render builds Docker from `backend/Dockerfile` (context `.`). Auto-Deploy **Off**; `chat-ci.yml` on `dev` calls `RENDER_DEPLOY_HOOK_URL_API` only when `backend/**` changes (not on `db/news.db`-only commits). Runtime archive sync commits `db/news.db` to `dev` via `NEWS_GITHUB_TOKEN` without redeploying the API or the static-site CI.
 
@@ -105,6 +105,4 @@ Thank you to their maintainers and communities.
 
 ## License
 
-Business Source License 1.1 (source-available). See [`LICENSE`](LICENSE).
-You may run your own personal or internal deployment; you may not resell or
-offer it as a competing hosted product. Change license: Apache-2.0 on 2099-01-01.
+[Business Source License 1.1](LICENSE) (`BUSL-1.1`).
