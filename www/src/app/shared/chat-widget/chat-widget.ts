@@ -302,8 +302,9 @@ export class ChatWidget implements OnDestroy {
     if (!email) {
       return;
     }
-    this.chat.sendEmail(email);
-    this.analytics.trackGenerateLead();
+    if (this.chat.sendEmail(email)) {
+      this.analytics.trackGenerateLead();
+    }
   }
 
   protected toggleEmail(): void {

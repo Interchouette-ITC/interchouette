@@ -1,3 +1,5 @@
+import { isGisCallbackPath } from './gis-oauth';
+
 /**
  * Public GA4 measurement ID for interchouette.net
  * (property 348009161 / stream matched to live site tag).
@@ -53,6 +55,69 @@ export function classifyTrackedHref(href: string, currentHost: string): TrackedC
     return 'outbound_itc_click';
   }
   return null;
+}
+
+const SENSITIVE_QUERY_KEYS = new Set(['id_token', 'access_token', 'nonce', 'code']);
+const SENSITIVE_HASH = /(?:^|[&#])(?:id_token|access_token|ic_gis)=/i;
+
+/** True when the current URL may carry a Google sign-in token or profile hash. */
+export function isAnalyticsSensitiveLocation(
+  pathname: string,
+  search: string,
+  hash: string,
+): boolean {
+  if (isGisCallbackPath(pathname)) {
+    return true;
+  }
+  if (SENSITIVE_HASH.test(hash)) {
+    return true;
+  }
+  const params = new URLSearchParams(search.startsWith('?') ? search.slice(1) : search);
+  for (const key of params.keys()) {
+    if (SENSITIVE_QUERY_KEYS.has(key.toLowerCase())) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Path only: drop hash and query so a captured router URL cannot carry tokens. */
+export function sanitizeAnalyticsPath(routerUrl: string): string {
+  const withoutHash = routerUrl.split('#')[0] ?? '/';
+  const path = withoutHash.split('?')[0] ?? '/';
+  return path || '/';
+}
+
+/** Origin + path only. Hash and query stay off analytics payloads. */
+export function sanitizeAnalyticsLocation(href: string, fallbackHost: string): string {
+  try {
+    const url = new URL(href);
+    url.hash = '';
+    url.search = '';
+    url.username = '';
+    url.password = '';
+    return url.toString();
+  } catch {
+    return `https://${fallbackHost || 'interchouette.net'}/`;
+  }
+}
+
+/** Event payload for a tracked click. Mailto addresses and query strings are omitted. */
+export function trackedLinkUrl(href: string): string {
+  const raw = href.trim();
+  if (raw.toLowerCase().startsWith('mailto:')) {
+    return 'mailto:';
+  }
+  try {
+    const url = new URL(raw, 'https://interchouette.net');
+    url.hash = '';
+    url.search = '';
+    url.username = '';
+    url.password = '';
+    return url.toString();
+  } catch {
+    return raw.split(/[?#]/u)[0] ?? raw;
+  }
 }
 
 function isOutboundItcHost(host: string, currentHost: string): boolean {

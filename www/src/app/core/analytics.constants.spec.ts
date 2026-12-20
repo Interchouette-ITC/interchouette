@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { classifyTrackedHref, isGaProductionHost } from './analytics.constants';
+import {
+  classifyTrackedHref,
+  isAnalyticsSensitiveLocation,
+  isGaProductionHost,
+  sanitizeAnalyticsLocation,
+  sanitizeAnalyticsPath,
+  trackedLinkUrl,
+} from './analytics.constants';
 
 describe('isGaProductionHost', () => {
   it('allows only the production apex and www hosts', () => {
@@ -42,5 +49,27 @@ describe('classifyTrackedHref', () => {
     expect(classifyTrackedHref('https://interchouette.net/about', 'interchouette.net')).toBeNull();
     expect(classifyTrackedHref('/privacy', 'interchouette.net')).toBeNull();
     expect(classifyTrackedHref('https://angular.dev/', 'interchouette.net')).toBeNull();
+  });
+});
+
+describe('analytics URL sanitizers', () => {
+  it('flags sign-in callback paths and token hashes', () => {
+    expect(isAnalyticsSensitiveLocation('/gis-signin', '', '#id_token=abc')).toBe(true);
+    expect(isAnalyticsSensitiveLocation('/account', '', '#ic_gis=%7B%7D')).toBe(true);
+    expect(isAnalyticsSensitiveLocation('/privacy', '', '')).toBe(false);
+  });
+
+  it('strips hash and query from paths, locations, and tracked links', () => {
+    expect(sanitizeAnalyticsPath('/gis-signin?x=1#id_token=abc')).toBe('/gis-signin');
+    expect(
+      sanitizeAnalyticsLocation(
+        'https://interchouette.net/account?x=1#ic_gis=secret',
+        'interchouette.net',
+      ),
+    ).toBe('https://interchouette.net/account');
+    expect(trackedLinkUrl('mailto:visitor@example.com')).toBe('mailto:');
+    expect(trackedLinkUrl('https://github.com/Interchouette-ITC?tab=repos#readme')).toBe(
+      'https://github.com/Interchouette-ITC',
+    );
   });
 });

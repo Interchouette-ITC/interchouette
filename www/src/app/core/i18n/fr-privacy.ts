@@ -15,7 +15,7 @@ export const FR_PRIVACY = {
   collectAuth:
     "Données d'authentification lorsque vous vous connectez via OAuth ou des fournisseurs similaires (jetons d'accès, jetons de rafraîchissement et métadonnées associées).",
   collectUsage:
-    "Données d'usage telles que les pages visitées, les fonctionnalités utilisées, les horodatages et des informations techniques approximatives (type de navigateur, appareil, adresse IP), y compris via l'analytics si vous acceptez les cookies non essentiels.",
+    "Données d'usage telles que les pages visitées, les fonctionnalités utilisées, les horodatages et des informations techniques approximatives (type de navigateur, appareil, adresse IP), y compris via Google Analytics. Si vous refusez les cookies non essentiels, la mesure continue sans cookies d'analytics.",
   collectChat:
     'Données du chat visiteur lorsque vous utilisez le chat du site : texte des messages, e-mail facultatif que vous laissez pour un suivi, et identifiants de session techniques nécessaires pour poursuivre la conversation.',
   collectComms: "Communications que vous nous envoyez (demandes d'assistance, e-mails).",
@@ -30,7 +30,7 @@ export const FR_PRIVACY = {
   cookiesNonEssential: 'non essentiels',
   cookiesLeadAfter: "utilisés pour l'analytics.",
   cookiesGa:
-    "Google Analytics 4 (identifiant de mesure sur ce site) se charge sur le site de production avec le Consent Mode. Les cookies d'analytics restent inactifs tant que vous n'avez pas Accepté les cookies non essentiels dans la bannière. Si vous Refusez, le stockage analytics reste refusé et ces cookies ne sont pas déposés.",
+    "Google Analytics 4 (identifiant de mesure sur ce site) se charge sur le site de production avec le Consent Mode. Les cookies d'analytics restent inactifs tant que vous n'avez pas Accepté les cookies non essentiels dans la bannière. Si vous Refusez, le stockage analytics reste refusé et ces cookies ne sont pas déposés. La balise se charge quand même, et Google peut recevoir des requêtes de mesure sans cookies.",
   cookiesChat:
     "Le stockage du chat dans ce navigateur conserve un court jeton de reprise, les derniers messages (environ sept jours) et tout e-mail enregistré dans le formulaire. Ce cache est chiffré avec une clé liée à l'origine de ce site, afin qu'un regard occasionnel sur localStorage n'affiche pas le texte. Ce n'est pas un chiffrement de bout en bout. Oublier ce chat dans le panneau efface le cache local.",
   cookiesConsent:
@@ -57,12 +57,12 @@ export const FR_PRIVACY = {
   whySupport: 'Répondre aux demandes et fournir une assistance ;',
   whySecurity: 'Surveiller la sécurité, prévenir les abus et respecter les obligations légales ;',
   whyAnalytics:
-    "Comprendre l'usage agrégé (analytics) lorsque vous avez accepté les cookies non essentiels.",
+    "Comprendre l'usage agrégé avec Google Analytics, y compris une mesure sans cookies lorsque les cookies d'analytics sont refusés.",
   shareHeading: '7. Comment nous utilisons et partageons les données',
   shareLead:
     'Nous traitons les données uniquement aux fins ci-dessus. Nous ne vendons pas vos données personnelles. Nous pouvons partager des données limitées avec :',
   shareProviders:
-    "Des prestataires qui nous aident à héberger, sécuriser ou exploiter les Services (sous des obligations de confidentialité appropriées), y compris l'hébergement et (si accepté) l'analytics ;",
+    "Des prestataires qui nous aident à héberger, sécuriser ou exploiter les Services (sous des obligations de confidentialité appropriées), y compris l'hébergement et Google Analytics (une mesure sans cookies peut encore avoir lieu si vous refusez les cookies d'analytics ; cookies d'analytics seulement si acceptés) ;",
   shareSlack:
     "Slack lorsque le chat en direct relaie un message visiteur vers l'espace de travail de Greg ;",
   shareOpenRouter:
@@ -86,7 +86,7 @@ export const FR_PRIVACY = {
   retentionGis:
     "Le profil de connexion client reste dans ce navigateur jusqu'à ce que vous vous déconnectiez ou effaciez les données du site ; Interchouette ne conserve pas de copie serveur de ce profil Google ;",
   retentionAnalytics:
-    "Les données d'analytics (si vous avez accepté les cookies) suivent les paramètres de conservation du fournisseur d'analytics et notre configuration.",
+    "Les données d'analytics suivent les paramètres de conservation du fournisseur d'analytics et notre configuration, y compris la mesure sans cookies lorsque les cookies ont été refusés.",
   retentionEnd:
     'Lorsque les données ne sont plus nécessaires, nous les supprimons ou les anonymisons.',
   rightsHeading: '10. Vos droits et demandes de suppression',

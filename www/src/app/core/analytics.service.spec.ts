@@ -47,6 +47,7 @@ describe('AnalyticsService', () => {
       value: originalLocation,
     });
     localStorage.removeItem(CONSENT_STORAGE_KEY);
+    TestBed.resetTestingModule();
     document.head
       .querySelectorAll('script[src*="googletagmanager.com"]')
       .forEach((el) => el.remove());
@@ -183,6 +184,47 @@ describe('AnalyticsService', () => {
     });
   });
 
+  it('does not send page_view while a sign-in token is in the URL', async () => {
+    Object.defineProperty(window, 'location', {
+      configurable: true,
+      writable: true,
+      value: {
+        hostname: 'interchouette.net',
+        host: 'interchouette.net',
+        href: 'https://interchouette.net/gis-signin#id_token=secret',
+        origin: 'https://interchouette.net',
+        pathname: '/gis-signin',
+        search: '',
+        hash: '#id_token=secret',
+        protocol: 'https:',
+      },
+    });
+    const events$ = new Subject<NavigationEnd>();
+    TestBed.configureTestingModule({
+      providers: [
+        provideRouter([]),
+        AnalyticsService,
+        ConsentService,
+        {
+          provide: Router,
+          useValue: {
+            events: events$.asObservable(),
+          },
+        },
+      ],
+    });
+    TestBed.inject(AnalyticsService).init();
+    events$.next(
+      new NavigationEnd(1, '/gis-signin#id_token=secret', '/gis-signin#id_token=secret'),
+    );
+    await Promise.resolve();
+
+    expect(document.head.querySelector(`script[src="${GTAG_SRC}"]`)).toBeNull();
+    expect(dataLayerCalls().some((call) => call[0] === 'event' && call[1] === 'page_view')).toBe(
+      false,
+    );
+  });
+
   it('tracks contact and outbound ITC clicks plus chat email leads', () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([]), AnalyticsService, ConsentService],
@@ -205,20 +247,33 @@ describe('AnalyticsService', () => {
     document.body.appendChild(outbound);
     outbound.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 
+    const chat = document.createElement('app-chat-widget');
+    const chatMail = document.createElement('a');
+    chatMail.href = 'mailto:visitor@example.com';
+    chat.appendChild(chatMail);
+    document.body.appendChild(chat);
+    chatMail.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+
     analytics.trackGenerateLead();
 
     const events = dataLayerCalls().filter((call) => call[0] === 'event');
     expect(events).toEqual(
       expect.arrayContaining([
-        ['event', 'contact_click', { link_url: 'mailto:contact@interchouette.net' }],
+        ['event', 'contact_click', { link_url: 'mailto:' }],
         ['event', 'contact_click', { link_url: 'https://github.com/Interchouette-ITC' }],
         ['event', 'outbound_itc_click', { link_url: 'https://rust.contact/' }],
         ['event', 'generate_lead', { method: 'chat_email' }],
+      ]),
+    );
+    expect(events).not.toEqual(
+      expect.arrayContaining([
+        ['event', 'contact_click', { link_url: 'mailto:visitor@example.com' }],
       ]),
     );
 
     mail.remove();
     github.remove();
     outbound.remove();
+    chat.remove();
   });
 });

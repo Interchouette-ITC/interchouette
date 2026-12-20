@@ -8,6 +8,17 @@
         if (host !== 'interchouette.net' && host !== 'www.interchouette.net') {
           return;
         }
+        const path = location.pathname;
+        if (path === '/gis-signin' || path === '/gis-signin/') {
+          return;
+        }
+        if (/(?:^|[&#])(?:id_token|access_token|ic_gis)=/i.test(location.hash)) {
+          return;
+        }
+        const sensitiveQuery = /(?:^|[?&])(?:id_token|access_token|nonce|code)=/i;
+        if (sensitiveQuery.test(location.search)) {
+          return;
+        }
         window.dataLayer = window.dataLayer || [];
         window.gtag = function gtag() {
           window.dataLayer.push(arguments);
