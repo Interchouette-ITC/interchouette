@@ -5,7 +5,7 @@ export const FR_PRIVACY = {
   tabFeatures: 'Fonctionnalités',
   tabRights: 'Droits',
   tabContact: 'Contact',
-  updated: 'Dernière mise à jour : 18 août 2026',
+  updated: 'Dernière mise à jour : 20 décembre 2026',
   intro:
     'La présente politique de confidentialité décrit la manière dont Interchouette - ITC (« nous », « notre » ou « nos »), exploité par Gregory Roussac, collecte, utilise et protège les informations lorsque vous utilisez nos sites web, applications et services associés (les « Services »), y compris les intégrations avec des plateformes tierces telles que LinkedIn.',
   collectHeading: '1. Données que nous collectons',
@@ -30,7 +30,7 @@ export const FR_PRIVACY = {
   cookiesNonEssential: 'non essentiels',
   cookiesLeadAfter: "utilisés pour l'analytics.",
   cookiesGa:
-    "Google Analytics 4 (identifiant de mesure sur ce site) peut déposer des cookies / identifiants pour comprendre le trafic agrégé. Il ne se charge qu'après que vous avez Accepté les cookies non essentiels dans la bannière de consentement. Si vous Refusez, nous ne chargeons pas cette balise analytics pour votre navigateur.",
+    "Google Analytics 4 (identifiant de mesure sur ce site) se charge sur le site de production avec le Consent Mode. Les cookies d'analytics restent inactifs tant que vous n'avez pas Accepté les cookies non essentiels dans la bannière. Si vous Refusez, le stockage analytics reste refusé et ces cookies ne sont pas déposés.",
   cookiesChat:
     "Le stockage du chat dans ce navigateur conserve un court jeton de reprise, les derniers messages (environ sept jours) et tout e-mail enregistré dans le formulaire. Ce cache est chiffré avec une clé liée à l'origine de ce site, afin qu'un regard occasionnel sur localStorage n'affiche pas le texte. Ce n'est pas un chiffrement de bout en bout. Oublier ce chat dans le panneau efface le cache local.",
   cookiesConsent:

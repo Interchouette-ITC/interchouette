@@ -5,7 +5,7 @@ export const NL_PRIVACY = {
   tabFeatures: 'Functies',
   tabRights: 'Rechten',
   tabContact: 'Contact',
-  updated: 'Laatst bijgewerkt: 18 augustus 2026',
+  updated: 'Laatst bijgewerkt: 20 december 2026',
   intro:
     'Dit privacybeleid beschrijft hoe Interchouette - ITC ("wij", "ons" of "onze"), geëxploiteerd door Gregory Roussac, informatie verzamelt, gebruikt en beschermt wanneer u onze websites, toepassingen en gerelateerde diensten (de "Diensten") gebruikt, inclusief integraties met platforms van derden zoals LinkedIn.',
   collectHeading: '1. Gegevens die wij verzamelen',
@@ -30,7 +30,7 @@ export const NL_PRIVACY = {
   cookiesNonEssential: 'niet-essentiële',
   cookiesLeadAfter: 'cookies die voor analytics worden gebruikt.',
   cookiesGa:
-    'Google Analytics 4 (meet-id op deze site) kan cookies / identificatoren zetten om geaggregeerd verkeer te begrijpen. Het wordt alleen geladen nadat u niet-essentiële cookies Accepteert in de toestemmingsbanner. Als u Weigert, laden wij die analytics-tag niet voor uw browser.',
+    'Google Analytics 4 (meet-id op deze site) laadt op de productiesite met Consent Mode. Analytics-cookies blijven uit tot u niet-essentiële cookies Accepteert in de toestemmingsbanner. Als u Weigert, blijft analytics-opslag geweigerd en worden die cookies niet geplaatst.',
   cookiesChat:
     'Chatopslag in deze browser bewaart een kort hervattoken, de laatste berichten (ongeveer zeven dagen) en eventuele e-mail die u in het chatformulier hebt opgeslagen. Die cache is versleuteld met een sleutel gebonden aan deze site-oorsprong, zodat een vluchtige blik op localStorage de tekst niet toont. Dit is geen end-to-end versleuteling. Deze chat vergeten in het paneel wist de lokale cache.',
   cookiesConsent:

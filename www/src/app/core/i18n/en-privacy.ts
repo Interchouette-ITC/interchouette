@@ -5,7 +5,7 @@ export const EN_PRIVACY = {
   tabFeatures: 'Features',
   tabRights: 'Rights',
   tabContact: 'Contact',
-  updated: 'Last updated: 18 August 2026',
+  updated: 'Last updated: 20 December 2026',
   intro:
     'This Privacy Policy describes how Interchouette - ITC ("we", "us", or "our"), operated by Gregory Roussac, collects, uses, and protects information when you use our websites, applications, and related services (the "Services"), including integrations with third-party platforms such as LinkedIn.',
   collectHeading: '1. Data we collect',
@@ -30,7 +30,7 @@ export const EN_PRIVACY = {
   cookiesNonEssential: 'non-essential',
   cookiesLeadAfter: 'cookies used for analytics.',
   cookiesGa:
-    'Google Analytics 4 (measurement id on this site) may set cookies / identifiers to understand aggregated traffic. It loads only after you Accept non-essential cookies in the consent banner. If you Decline, we do not load that analytics tag for your browser.',
+    'Google Analytics 4 (measurement id on this site) loads on the production site with Consent Mode. Analytics cookies stay off until you Accept non-essential cookies in the consent banner. If you Decline, analytics storage stays denied and those cookies are not set.',
   cookiesChat:
     'Chat storage in this browser keeps a short resume token, the last messages (about seven days), and any email you saved in the chat form. That cache is encrypted with a key bound to this site origin so a casual look at localStorage does not show the text. It is not end-to-end encryption. Forget this chat in the panel wipes the local cache.',
   cookiesConsent: 'Consent choice itself is stored locally so we remember Accept or Decline.',
