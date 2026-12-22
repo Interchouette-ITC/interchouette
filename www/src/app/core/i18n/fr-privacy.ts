@@ -96,7 +96,7 @@ export const FR_PRIVACY = {
   rightsDelete: 'Demander la suppression de vos données personnelles ;',
   rightsWithdraw: 'Retirer votre consentement ou déconnecter les intégrations tierces.',
   rightsEmail:
-    "Pour demander un accès, une correction ou une suppression, envoyez un e-mail à contact@interchouette.net avec l'objet « Privacy request ». Nous répondrons dans un délai raisonnable.",
+    "Pour demander un accès, une correction ou une suppression, envoyez un e-mail à {email} avec l'objet « Privacy request ». Nous répondrons dans un délai raisonnable.",
   securityHeading: '11. Sécurité',
   securityP:
     "Nous prenons des mesures techniques et organisationnelles raisonnables pour protéger les données personnelles. Aucune méthode de transmission ou de stockage n'est totalement sûre ; nous ne pouvons pas garantir une sécurité absolue.",

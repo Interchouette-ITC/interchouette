@@ -5,7 +5,7 @@ export const FR_TERMS = {
   tabRules: 'Règles',
   tabLegal: 'Juridique',
   tabContact: 'Contact',
-  updated: 'Dernière mise à jour : 17 août 2026',
+  updated: 'Dernière mise à jour : 22 décembre 2026',
   intro:
     "Les présentes conditions d'utilisation (« Conditions ») régissent votre accès aux sites web, applications et services associés (les « Services ») fournis par Interchouette - ITC (« nous », « notre » ou « nos »), exploité par Gregory Roussac, ainsi que leur usage.",
   agree:
@@ -56,6 +56,12 @@ export const FR_TERMS = {
   changesP:
     "Nous pouvons mettre à jour ces Conditions de temps à autre. La date « Dernière mise à jour » changera lorsque nous le ferons. L'usage continu après des modifications constitue l'acceptation des Conditions mises à jour.",
   contactHeading: '12. Contact',
+  companyHeading: 'Mentions légales',
+  companyForm: 'entreprise individuelle',
+  companyKvkLabel: 'KvK',
+  companyVatLabel: 'TVA',
+  companyPlace: 'Hilversum, Pays-Bas',
+  companyEmailLabel: 'E-mail',
   contactAbout: "À propos d'Interchouette - ITC",
   contactChat: "Discuter avec l'équipe :",
   contactChatLink: "n'hésitez pas",

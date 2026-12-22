@@ -95,7 +95,7 @@ export const NL_PRIVACY = {
   rightsDelete: 'Verwijdering van uw persoonsgegevens te vragen;',
   rightsWithdraw: 'Toestemming in te trekken of integraties met derden te verbreken.',
   rightsEmail:
-    'Voor inzage, correctie of verwijdering mailt u contact@interchouette.net met als onderwerp "Privacy request". Wij reageren binnen een redelijke termijn.',
+    'Voor inzage, correctie of verwijdering mailt u {email} met als onderwerp "Privacy request". Wij reageren binnen een redelijke termijn.',
   securityHeading: '11. Beveiliging',
   securityP:
     'Wij nemen redelijke technische en organisatorische maatregelen om persoonsgegevens te beschermen. Geen enkele methode van verzending of opslag is volledig veilig; wij kunnen absolute veiligheid niet garanderen.',

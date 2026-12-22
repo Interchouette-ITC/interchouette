@@ -172,8 +172,54 @@ try {
   console.warn('verify-static-dist: skip archive week paths (no archive-weeks.json)');
 }
 
+async function mustPublishLegalIds() {
+  const index = await readFile(join(root, 'index.html'), 'utf8');
+  if (!index.includes('88373479') || !index.includes('NL004592435B52')) {
+    console.error('index.html must publish KvK and VAT identifiers');
+    process.exitCode = 1;
+  }
+  if (!index.includes('"legalName"') || !index.includes('Hilversum')) {
+    console.error('index.html Organization JSON-LD must include legalName and Hilversum');
+    process.exitCode = 1;
+  }
+
+  const terms = await readFile(join(root, 'terms/index.html'), 'utf8');
+  if (!terms.includes('88373479') || !terms.includes('NL004592435B52')) {
+    console.error('terms HTML must publish KvK and VAT identifiers');
+    process.exitCode = 1;
+  }
+
+  const about = await readFile(join(root, 'about/index.html'), 'utf8');
+  if (!about.includes('88373479') || !about.includes('NL004592435B52')) {
+    console.error('about HTML must publish KvK and VAT identifiers');
+    process.exitCode = 1;
+  }
+
+  const privateNeedles = [
+    Buffer.from('526f7a656e737472616174', 'hex').toString('utf8'),
+    Buffer.from('313231344252', 'hex').toString('utf8'),
+  ];
+  const contactNeedle = Buffer.from('Y29udGFjdEBpbnRlcmNob3VldHRlLm5ldA==', 'base64').toString(
+    'utf8',
+  );
+  for (const rel of htmlPages) {
+    const html = await readFile(join(root, rel), 'utf8');
+    for (const needle of privateNeedles) {
+      if (html.includes(needle)) {
+        console.error(`generated HTML must not publish a private street or postcode: ${rel}`);
+        process.exitCode = 1;
+      }
+    }
+    if (html.includes(contactNeedle)) {
+      console.error(`generated HTML must not publish the raw contact address: ${rel}`);
+      process.exitCode = 1;
+    }
+  }
+}
+
 await Promise.all(htmlPages.map(mustBePacked));
 await mustDiscoverMcp();
+await mustPublishLegalIds();
 if (process.exitCode) {
   console.error(`static publish check failed under ${root}`);
   process.exit(process.exitCode);

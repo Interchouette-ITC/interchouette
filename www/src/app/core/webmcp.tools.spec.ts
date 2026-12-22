@@ -1,3 +1,4 @@
+import { decodeContactEmail } from './contact-email';
 import {
   absolutePageUrl,
   contactText,
@@ -25,7 +26,7 @@ describe('webmcp.tools helpers', () => {
   });
 
   it('exposes overview, contact, and page list text', () => {
-    expect(siteOverviewText()).toContain('contact@interchouette.net');
+    expect(siteOverviewText()).toContain(decodeContactEmail());
     expect(siteOverviewText()).toContain('https://interchouette.net/about');
     expect(siteOverviewText()).toContain('https://api.interchouette.net/v1/news/rss.xml');
     expect(siteOverviewText()).toContain('https://api.interchouette.net/v1/news/atom.xml');

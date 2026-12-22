@@ -2,6 +2,7 @@ import { inject } from '@angular/core';
 import { Router } from '@angular/router';
 
 import { BOOKING_SCHEDULE_URL, API_ORIGIN, apiBase } from './chat.constants';
+import { decodeContactEmail } from './contact-email';
 import { SITE_ORIGIN } from './seo.constants';
 
 /** Public pages agents may open (Angular paths, no leading slash except home). */
@@ -47,13 +48,13 @@ export function siteOverviewText(): string {
     `News Atom: ${API_ORIGIN}/v1/news/atom.xml`,
     `Privacy: ${SITE_ORIGIN}/privacy`,
     `Terms: ${SITE_ORIGIN}/terms`,
-    'Contact email: contact@interchouette.net',
+    `Contact email: ${decodeContactEmail()}`,
   ].join('\n');
 }
 
 export function contactText(): string {
   return [
-    'Email: contact@interchouette.net',
+    `Email: ${decodeContactEmail()}`,
     'GitHub org: https://github.com/Interchouette-ITC',
     'LinkedIn: https://www.linkedin.com/in/gregoryroussac/',
     'Signal: https://signal.me/#u/interchouette.42 (username interchouette.42)',

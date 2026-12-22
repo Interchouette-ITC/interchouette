@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
+import { decodeContactEmail } from '../../core/contact-email';
 import { TermsPage } from './terms';
 
 describe('TermsPage', () => {
@@ -40,5 +41,27 @@ describe('TermsPage', () => {
     expect(legalPanel.hasAttribute('hidden')).toBe(false);
     expect(introPanel.hasAttribute('hidden')).toBe(true);
     expect(legalTab.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('shows public company details on the contact tab', async () => {
+    const fixture = TestBed.createComponent(TermsPage);
+    fixture.detectChanges();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+
+    const contactTab = el.querySelector('#terms-tab-contact') as HTMLButtonElement;
+    contactTab.click();
+    fixture.detectChanges();
+
+    const contactPanel = el.querySelector('#terms-panel-contact') as HTMLElement;
+    expect(contactPanel.hasAttribute('hidden')).toBe(false);
+    expect(contactPanel.textContent).toContain('Company details');
+    expect(contactPanel.textContent).toContain('sole proprietorship');
+    expect(contactPanel.textContent).toContain('88373479');
+    expect(contactPanel.textContent).toContain('NL004592435B52');
+    expect(contactPanel.textContent).toContain('Hilversum, The Netherlands');
+    expect(contactPanel.textContent).toContain(decodeContactEmail());
+    expect(el.querySelector('.meta')?.textContent).toContain('22 December 2026');
   });
 });

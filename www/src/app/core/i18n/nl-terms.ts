@@ -5,7 +5,7 @@ export const NL_TERMS = {
   tabRules: 'Regels',
   tabLegal: 'Juridisch',
   tabContact: 'Contact',
-  updated: 'Laatst bijgewerkt: 17 augustus 2026',
+  updated: 'Laatst bijgewerkt: 22 december 2026',
   intro:
     'Deze algemene voorwaarden ("Voorwaarden") regelen uw toegang tot en gebruik van websites, toepassingen en gerelateerde diensten (de "Diensten") van Interchouette - ITC ("wij", "ons" of "onze"), geëxploiteerd door Gregory Roussac.',
   agree:
@@ -54,6 +54,12 @@ export const NL_TERMS = {
   changesP:
     'Wij kunnen deze Voorwaarden van tijd tot tijd bijwerken. De datum "Laatst bijgewerkt" verandert wanneer wij dat doen. Voortgezet gebruik na wijzigingen geldt als aanvaarding van de bijgewerkte Voorwaarden.',
   contactHeading: '12. Contact',
+  companyHeading: 'Bedrijfsgegevens',
+  companyForm: 'eenmanszaak',
+  companyKvkLabel: 'KvK',
+  companyVatLabel: 'btw-id',
+  companyPlace: 'Hilversum, Nederland',
+  companyEmailLabel: 'E-mail',
   contactAbout: 'Over Interchouette - ITC',
   contactChat: 'Chat met het team:',
   contactChatLink: 'aarzel niet',

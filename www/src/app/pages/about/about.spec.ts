@@ -29,6 +29,12 @@ describe('AboutPage', () => {
     expect(el.querySelector('a[routerlink="/terms"], a[href="/terms"]')).toBeTruthy();
     expect(el.querySelector('a.back[routerlink="/"], a.back[href="/"]')).toBeTruthy();
     expect(el.querySelector('app-page-brand-mark')).toBeTruthy();
+    expect(el.textContent).toContain('88373479');
+    expect(el.textContent).toContain('NL004592435B52');
+    expect(el.textContent).toMatch(/operated by\s+Gregory Roussac/);
+    expect(
+      [...el.querySelectorAll('h2')].filter((heading) => heading.textContent === 'Legal').length,
+    ).toBe(1);
   });
 
   it('switches tab panels when a tab is clicked', () => {
@@ -50,7 +56,20 @@ describe('AboutPage', () => {
     expect(workPanel.hasAttribute('hidden')).toBe(false);
     expect(aboutPanel.hasAttribute('hidden')).toBe(true);
     expect(workTab.getAttribute('aria-selected')).toBe('true');
-    expect(el.textContent).toContain('tvscreener-rs');
+    const publicRepos = [...workPanel.querySelectorAll('.stack a')].map((link) =>
+      link.textContent?.trim(),
+    );
+    expect(publicRepos[0]).toBe('InterQuota');
+    expect(publicRepos.at(-1)).toBe('evaluator');
+    expect(publicRepos.indexOf('itcy-tui')).toBe(publicRepos.indexOf('itcy') + 1);
+    expect(publicRepos).toContain('tvscreener-rs');
+    expect(publicRepos).toContain('ceps-rust-api');
+    expect(publicRepos).toContain('InterFire');
+    expect(publicRepos).toContain('OpenTrading');
+    expect(el.textContent).not.toContain('Coming soon');
+    expect(
+      el.querySelector('a[href="https://github.com/Interchouette-ITC/OpenTrading"]'),
+    ).toBeTruthy();
 
     const siteTab = el.querySelector('#about-tab-site') as HTMLButtonElement;
     siteTab.click();
@@ -61,5 +80,18 @@ describe('AboutPage', () => {
     expect(el.textContent).toContain('Angular');
     expect(el.textContent).toContain('Docker');
     expect(el.querySelector('a[href="https://mcp.interchouette.net/"]')).toBeTruthy();
+
+    const connectTab = el.querySelector('#about-tab-connect') as HTMLButtonElement;
+    connectTab.click();
+    fixture.detectChanges();
+
+    const connectPanel = el.querySelector('#about-panel-connect') as HTMLElement;
+    expect(connectPanel.hasAttribute('hidden')).toBe(false);
+    expect(connectPanel.textContent).not.toContain('Legal');
+    expect(
+      [...el.querySelectorAll('h2')].filter((heading) => heading.textContent === 'Legal').length,
+    ).toBe(1);
+    expect(el.textContent).toContain('88373479');
+    expect(el.textContent).toContain('NL004592435B52');
   });
 });

@@ -112,11 +112,21 @@
       id="terms-panel-contact"
       aria-labelledby="terms-tab-contact"
     >
+      <h2>{{ copy.terms.companyHeading }}</h2>
+      <p>
+        Interchouette ({{ copy.terms.companyForm }})<br />
+        {{ copy.terms.companyKvkLabel }}: 88373479<br />
+        {{ copy.terms.companyVatLabel }}: NL004592435B52<br />
+        {{ copy.terms.companyPlace }}<br />
+        {{ copy.terms.companyEmailLabel }}:
+        <a [attr.href]="mailHref() || null">{{ contactEmail() }}</a>
+      </p>
+
       <h2>{{ copy.terms.contactHeading }}</h2>
       <p>
         Interchouette - ITC / Gregory Roussac<br />
         Email:
-        <a href="mailto:contact@interchouette.net">contact&#64;interchouette.net</a><br />
+        <a [attr.href]="mailHref() || null">{{ contactEmail() }}</a><br />
         Website:
         <a href="https://interchouette.net">https://interchouette.net</a><br />
         {{ copy.footerAbout }}:

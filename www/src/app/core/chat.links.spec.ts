@@ -36,9 +36,9 @@ describe('splitHttpLinks', () => {
   });
 
   it('turns a bare email into a mailto link', () => {
-    expect(splitHttpLinks('mail contact@interchouette.net today')).toEqual([
+    expect(splitHttpLinks('mail visitor@example.com today')).toEqual([
       { t: 'mail ', href: null },
-      { t: 'contact@interchouette.net', href: 'mailto:contact@interchouette.net' },
+      { t: 'visitor@example.com', href: 'mailto:visitor@example.com' },
       { t: ' today', href: null },
     ]);
   });
@@ -49,9 +49,9 @@ describe('splitHttpLinks', () => {
       { t: '@ratatui_rs', href: 'https://x.com/ratatui_rs' },
       { t: ' 🐀', href: null },
     ]);
-    expect(splitHttpLinks('mail contact@interchouette.net today')).toEqual([
+    expect(splitHttpLinks('mail visitor@example.com today')).toEqual([
       { t: 'mail ', href: null },
-      { t: 'contact@interchouette.net', href: 'mailto:contact@interchouette.net' },
+      { t: 'visitor@example.com', href: 'mailto:visitor@example.com' },
       { t: ' today', href: null },
     ]);
   });
@@ -66,6 +66,6 @@ describe('splitHttpLinks', () => {
 
   it('marks only http(s) as external', () => {
     expect(isHttpHref('https://example.com')).toBe(true);
-    expect(isHttpHref('mailto:contact@interchouette.net')).toBe(false);
+    expect(isHttpHref('mailto:visitor@example.com')).toBe(false);
   });
 });

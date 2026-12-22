@@ -88,6 +88,106 @@
       <ul class="stack">
         <li>
           <a
+            href="https://github.com/Interchouette-ITC/InterQuota"
+            target="_blank"
+            rel="noopener noreferrer"
+            >InterQuota</a
+          >
+          -
+          {{ copy.about.publicQuota }}
+        </li>
+        <li>
+          <a
+            href="https://github.com/Interchouette-ITC/OpenTrading"
+            target="_blank"
+            rel="noopener noreferrer"
+            >OpenTrading</a
+          >
+          -
+          {{ copy.about.publicOpenTrading }}
+        </li>
+        <li>
+          <a
+            href="https://github.com/Interchouette-ITC/itc-memory"
+            target="_blank"
+            rel="noopener noreferrer"
+            >itc-memory</a
+          >
+          -
+          {{ copy.about.publicMemory }}
+        </li>
+        <li>
+          <a
+            href="https://github.com/Interchouette-ITC/codecov-rust-mcp"
+            target="_blank"
+            rel="noopener noreferrer"
+            >codecov-rust-mcp</a
+          >
+          -
+          {{ copy.about.publicCodecov }}
+        </li>
+        <li>
+          <a
+            href="https://github.com/Interchouette-ITC/Serenade"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Serenade</a
+          >
+          -
+          {{ copy.about.publicSerenade }}
+        </li>
+        <li>
+          <a
+            href="https://github.com/Interchouette-ITC/rangular"
+            target="_blank"
+            rel="noopener noreferrer"
+            >rangular</a
+          >
+          -
+          {{ copy.about.publicRangular }}
+        </li>
+        <li>
+          <a
+            href="https://github.com/Interchouette-ITC/rustashop"
+            target="_blank"
+            rel="noopener noreferrer"
+            >rustashop</a
+          >
+          -
+          {{ copy.about.publicShop }}
+        </li>
+        <li>
+          <a
+            href="https://github.com/Interchouette-ITC/itcy"
+            target="_blank"
+            rel="noopener noreferrer"
+            >itcy</a
+          >
+          -
+          {{ copy.about.publicItcy }}
+        </li>
+        <li>
+          <a
+            href="https://github.com/Interchouette-ITC/itcy-tui"
+            target="_blank"
+            rel="noopener noreferrer"
+            >itcy-tui</a
+          >
+          -
+          {{ copy.about.publicTui }}
+        </li>
+        <li>
+          <a
+            href="https://github.com/Interchouette-ITC/InterFire"
+            target="_blank"
+            rel="noopener noreferrer"
+            >InterFire</a
+          >
+          -
+          {{ copy.about.publicFire }}
+        </li>
+        <li>
+          <a
             href="https://github.com/Interchouette-ITC/tvscreener-rs"
             target="_blank"
             rel="noopener noreferrer"
@@ -98,13 +198,13 @@
         </li>
         <li>
           <a
-            href="https://github.com/Interchouette-ITC/casper-rust-wasm-sdk"
+            href="https://github.com/Interchouette-ITC/ceps-rust-api"
             target="_blank"
             rel="noopener noreferrer"
-            >casper-rust-wasm-sdk</a
+            >ceps-rust-api</a
           >
           -
-          {{ copy.about.publicCasperSdk }}
+          {{ copy.about.publicCepsApi }}
         </li>
         <li>
           <a
@@ -115,6 +215,16 @@
           >
           -
           {{ copy.about.publicCeps }}
+        </li>
+        <li>
+          <a
+            href="https://github.com/Interchouette-ITC/casper-rust-wasm-sdk"
+            target="_blank"
+            rel="noopener noreferrer"
+            >casper-rust-wasm-sdk</a
+          >
+          -
+          {{ copy.about.publicCasperSdk }}
         </li>
         <li>
           <a
@@ -156,26 +266,7 @@
           -
           {{ copy.about.publicEval }}
         </li>
-        <li>
-          <a
-            href="https://github.com/Interchouette-ITC/itcy-tui"
-            target="_blank"
-            rel="noopener noreferrer"
-            >itcy-tui</a
-          >
-          -
-          {{ copy.about.publicTui }}
-        </li>
       </ul>
-      <p>
-        {{ copy.about.comingSoon }}
-        <a
-          href="https://github.com/open-trading-ai/OpenTrading"
-          target="_blank"
-          rel="noopener noreferrer"
-          >open-trading-ai/OpenTrading</a
-        >.
-      </p>
     </section>
     <section
       class="page-tabs__panel"
@@ -433,7 +524,27 @@
   </div>
 
   <h2>{{ copy.about.legalHeading }}</h2>
-  <p>{{ copy.about.legalP }}</p>
+  <p>
+    {{ copy.about.legalPBefore }}
+    @if (chat.ready()) {
+      <a
+        role="button"
+        tabindex="0"
+        [attr.aria-label]="chatAria()"
+        (click)="openChat($event)"
+        (keydown.enter)="openChat($event)"
+        (keydown.space)="$event.preventDefault(); openChat($event)"
+        >{{ copy.about.legalPName }}</a
+      >
+    } @else {
+      <span>{{ copy.about.legalPName }}</span>
+    }
+    {{ copy.about.legalPAfter }}
+  </p>
+  <p>
+    {{ copy.about.legalKvkLabel }}: 88373479<br />
+    {{ copy.about.legalVatLabel }}: NL004592435B52
+  </p>
   <p class="legal-copy">&#169; Interchouette {{ currentYear }}.</p>
   <p>
     <a routerLink="/privacy">{{ copy.about.privacy }}</a>
