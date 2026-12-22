@@ -68,7 +68,7 @@
       <a
         id="contact"
         class="icons"
-        [attr.href]="chat.ready() ? null : mailHref"
+        [attr.href]="chat.ready() ? null : mailHref()"
         [attr.role]="chat.ready() ? 'button' : null"
         [attr.aria-label]="contactAriaLabel()"
         [attr.title]="contactTitle()"
@@ -93,11 +93,11 @@
             ></i>
           }
           @if (!chatEnabled) {
-            <i class="fa fa-envelope-o" aria-hidden="true" data-mail [attr.title]="email"></i>
+            <i class="fa fa-envelope-o" aria-hidden="true" data-mail [attr.title]="email()"></i>
           }
           <span class="location__label">Interchouette - ITC</span>
           @if (chatEnabled) {
-            <i class="fa fa-envelope-o" aria-hidden="true" data-mail [attr.title]="email"></i>
+            <i class="fa fa-envelope-o" aria-hidden="true" data-mail [attr.title]="email()"></i>
           }
         </span>
       </a>

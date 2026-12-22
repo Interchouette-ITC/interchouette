@@ -59,8 +59,6 @@ export const CHAT_ORIGIN_BOUND_KEYS = [
   CHAT_EMAIL_ANNOUNCED_KEY,
 ] as const;
 
-export const CONTACT_EMAIL = 'contact@interchouette.net';
-
 /** Public Slack invite (home / about / chat intro). */
 export const SLACK_JOIN_URL =
   'https://join.slack.com/t/interchouette/shared_invite/zt-2urug9dmr-PYzageTbj8bxD5c3n39QuA';

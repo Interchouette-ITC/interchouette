@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GA_MEASUREMENT_ID } from './analytics.constants';
 import { AnalyticsService } from './analytics.service';
 import { CONSENT_STORAGE_KEY } from './chat.constants';
+import { contactMailtoHref } from './contact-email';
 import { ConsentService } from './consent.service';
 
 const GTAG_SRC = `https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`;
@@ -233,7 +234,7 @@ describe('AnalyticsService', () => {
     analytics.init();
 
     const mail = document.createElement('a');
-    mail.href = 'mailto:contact@interchouette.net';
+    mail.href = contactMailtoHref();
     document.body.appendChild(mail);
     mail.dispatchEvent(new MouseEvent('click', { bubbles: true }));
 

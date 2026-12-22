@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { RouterLink } from '@angular/router';
 
 import { ChatService } from '../../core/chat.service';
+import { contactMailtoHref, decodeContactEmail } from '../../core/contact-email';
 import { LocaleService } from '../../core/locale.service';
 import { PageBrandMark } from '../../shared/page-brand-mark/page-brand-mark';
 import { onPageTabKeydown } from '../../shared/page-tabs/page-tab-nav';
@@ -23,6 +24,8 @@ export class TermsPage {
   protected readonly copy = inject(LocaleService).copy;
   protected readonly activeTab = signal<TermsTabId>('intro');
   protected readonly tabs = TAB_ORDER;
+  protected readonly contactEmail = signal(decodeContactEmail());
+  protected readonly mailHref = signal(contactMailtoHref());
 
   protected tabLabel(id: TermsTabId): string {
     const terms = this.copy.terms;

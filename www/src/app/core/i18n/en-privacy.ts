@@ -92,7 +92,7 @@ export const EN_PRIVACY = {
   rightsDelete: 'Request deletion of your personal data;',
   rightsWithdraw: 'Withdraw consent or disconnect third-party integrations.',
   rightsEmail:
-    'To request access, correction, or deletion, email contact@interchouette.net with the subject "Privacy request". We will respond within a reasonable timeframe.',
+    'To request access, correction, or deletion, email {email} with the subject "Privacy request". We will respond within a reasonable timeframe.',
   securityHeading: '11. Security',
   securityP:
     'We take reasonable technical and organizational measures to protect personal data. No method of transmission or storage is completely secure; we cannot guarantee absolute security.',

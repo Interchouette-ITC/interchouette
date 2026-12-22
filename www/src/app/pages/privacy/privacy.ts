@@ -2,6 +2,8 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { RouterLink } from '@angular/router';
 
 import { ChatService } from '../../core/chat.service';
+import { contactMailtoHref, decodeContactEmail } from '../../core/contact-email';
+import { fillCopy } from '../../core/i18n/catalog';
 import { LocaleService } from '../../core/locale.service';
 import { PageBrandMark } from '../../shared/page-brand-mark/page-brand-mark';
 import { onPageTabKeydown } from '../../shared/page-tabs/page-tab-nav';
@@ -23,6 +25,12 @@ export class PrivacyPage {
   protected readonly copy = inject(LocaleService).copy;
   protected readonly activeTab = signal<PrivacyTabId>('intro');
   protected readonly tabs = TAB_ORDER;
+  protected readonly contactEmail = signal(decodeContactEmail());
+  protected readonly mailHref = signal(contactMailtoHref());
+
+  protected rightsEmailText(): string {
+    return fillCopy(this.copy.privacy.rightsEmail, { email: this.contactEmail() });
+  }
 
   protected tabLabel(id: PrivacyTabId): string {
     const privacy = this.copy.privacy;

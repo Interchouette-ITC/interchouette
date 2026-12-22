@@ -9,7 +9,8 @@ import {
 } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 
-import { CHAT_WIDGET_ENABLED, CONTACT_EMAIL } from '../../core/chat.constants';
+import { CHAT_WIDGET_ENABLED } from '../../core/chat.constants';
+import { contactMailtoHref, decodeContactEmail } from '../../core/contact-email';
 import { ChatService } from '../../core/chat.service';
 import { fillCopy } from '../../core/i18n/catalog';
 import { LocaleService } from '../../core/locale.service';
@@ -33,8 +34,8 @@ export class HomePage {
   /** Feature gate only (may still be warming). */
   protected readonly chatEnabled = CHAT_WIDGET_ENABLED;
   protected readonly radioEnabled = RADIO_WIDGET_ENABLED;
-  protected readonly email = CONTACT_EMAIL;
-  protected readonly mailHref = `mailto:${CONTACT_EMAIL}`;
+  protected readonly email = signal(decodeContactEmail());
+  protected readonly mailHref = signal<string | null>(contactMailtoHref());
   protected readonly whatsappHref = 'https://wa.me/31620808454';
   protected readonly copied = signal(false);
   protected readonly logoHintVisible = signal(false);
@@ -94,12 +95,12 @@ export class HomePage {
   protected contactAriaLabel(): string {
     if (this.chat.ready()) {
       const who = this.chat.hero() === 'greg' ? 'Greg' : 'ITCy';
-      return fillCopy(this.copy.home.contactChat, { who, email: this.email });
+      return fillCopy(this.copy.home.contactChat, { who, email: this.email() });
     }
     if (this.chatEnabled) {
-      return fillCopy(this.copy.home.contactWarming, { email: this.email });
+      return fillCopy(this.copy.home.contactWarming, { email: this.email() });
     }
-    return fillCopy(this.copy.home.contactMail, { email: this.email });
+    return fillCopy(this.copy.home.contactMail, { email: this.email() });
   }
 
   protected contactTitle(): string {
@@ -127,7 +128,7 @@ export class HomePage {
 
   private async copyEmail(): Promise<void> {
     try {
-      await navigator.clipboard.writeText(this.email);
+      await navigator.clipboard.writeText(this.email());
       this.copied.set(true);
       if (this.copyClearTimer) {
         clearTimeout(this.copyClearTimer);

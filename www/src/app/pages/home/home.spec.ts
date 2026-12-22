@@ -11,8 +11,10 @@ describe('HomePage', () => {
     }).compileComponents();
   });
 
-  it('renders identity and primary contact links', () => {
+  it('renders identity and primary contact links', async () => {
     const fixture = TestBed.createComponent(HomePage);
+    fixture.detectChanges();
+    await fixture.whenStable();
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
 

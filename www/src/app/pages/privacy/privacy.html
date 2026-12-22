@@ -139,7 +139,7 @@
         <li>{{ copy.privacy.rightsDelete }}</li>
         <li>{{ copy.privacy.rightsWithdraw }}</li>
       </ul>
-      <p>{{ copy.privacy.rightsEmail }}</p>
+      <p>{{ rightsEmailText() }}</p>
 
       <h2>{{ copy.privacy.securityHeading }}</h2>
       <p>{{ copy.privacy.securityP }}</p>
@@ -162,7 +162,7 @@
       <p>
         Interchouette - ITC / Gregory Roussac<br />
         Email:
-        <a href="mailto:contact@interchouette.net">contact&#64;interchouette.net</a><br />
+        <a [attr.href]="mailHref() || null">{{ contactEmail() }}</a><br />
         Website:
         <a href="https://interchouette.net">https://interchouette.net</a><br />
         {{ copy.footerAbout }}:

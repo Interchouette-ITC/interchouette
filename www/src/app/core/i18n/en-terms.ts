@@ -5,7 +5,7 @@ export const EN_TERMS = {
   tabRules: 'Rules',
   tabLegal: 'Legal',
   tabContact: 'Contact',
-  updated: 'Last updated: 17 August 2026',
+  updated: 'Last updated: 22 December 2026',
   intro:
     'These Terms of Service ("Terms") govern your access to and use of websites, applications, and related services (the "Services") provided by Interchouette - ITC ("we", "us", or "our"), operated by Gregory Roussac.',
   agree:
@@ -54,6 +54,12 @@ export const EN_TERMS = {
   changesP:
     'We may update these Terms from time to time. The "Last updated" date will change when we do. Continued use after changes constitutes acceptance of the updated Terms.',
   contactHeading: '12. Contact',
+  companyHeading: 'Company details',
+  companyForm: 'sole proprietorship',
+  companyKvkLabel: 'KvK',
+  companyVatLabel: 'VAT',
+  companyPlace: 'Hilversum, The Netherlands',
+  companyEmailLabel: 'Email',
   contactAbout: 'About Interchouette - ITC',
   contactChat: 'Chat with the team:',
   contactChatLink: 'do not hesitate',

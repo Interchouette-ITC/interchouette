@@ -8,6 +8,7 @@ import {
   sanitizeAnalyticsPath,
   trackedLinkUrl,
 } from './analytics.constants';
+import { contactMailtoHref } from './contact-email';
 
 describe('isGaProductionHost', () => {
   it('allows only the production apex and www hosts', () => {
@@ -22,9 +23,7 @@ describe('isGaProductionHost', () => {
 
 describe('classifyTrackedHref', () => {
   it('maps mailto, LinkedIn, and GitHub to contact_click', () => {
-    expect(classifyTrackedHref('mailto:contact@interchouette.net', 'interchouette.net')).toBe(
-      'contact_click',
-    );
+    expect(classifyTrackedHref(contactMailtoHref(), 'interchouette.net')).toBe('contact_click');
     expect(
       classifyTrackedHref('https://www.linkedin.com/in/gregoryroussac/', 'interchouette.net'),
     ).toBe('contact_click');
