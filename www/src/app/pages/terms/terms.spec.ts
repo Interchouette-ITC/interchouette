@@ -1,7 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 
-import { decodeContactEmail } from '../../core/contact-email';
 import { TermsPage } from './terms';
 
 describe('TermsPage', () => {
@@ -61,7 +60,7 @@ describe('TermsPage', () => {
     expect(contactPanel.textContent).toContain('88373479');
     expect(contactPanel.textContent).toContain('NL004592435B52');
     expect(contactPanel.textContent).toContain('Hilversum, The Netherlands');
-    expect(contactPanel.textContent).toContain(decodeContactEmail());
+    expect(contactPanel.textContent).toContain('contact@interchouette.net');
     expect(el.querySelector('.meta')?.textContent).toContain('22 December 2026');
   });
 });

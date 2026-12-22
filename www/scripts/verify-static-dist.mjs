@@ -182,10 +182,39 @@ async function mustPublishLegalIds() {
     console.error('index.html Organization JSON-LD must include legalName and Hilversum');
     process.exitCode = 1;
   }
+  const ld = index.match(
+    /<script\b[^>]*\btype=["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/i,
+  );
+  try {
+    const data = JSON.parse(ld?.[1] ?? '');
+    const org = (data['@graph'] || []).find(
+      (node) => node['@id'] === 'https://interchouette.net/#org',
+    );
+    if (
+      org?.email !== 'contact@interchouette.net' ||
+      org?.contactPoint?.email !== 'contact@interchouette.net'
+    ) {
+      console.error('index.html Organization JSON-LD must publish the contact email');
+      process.exitCode = 1;
+    }
+  } catch {
+    console.error('index.html Organization JSON-LD must be valid JSON with a contact email');
+    process.exitCode = 1;
+  }
 
   const terms = await readFile(join(root, 'terms/index.html'), 'utf8');
   if (!terms.includes('88373479') || !terms.includes('NL004592435B52')) {
     console.error('terms HTML must publish KvK and VAT identifiers');
+    process.exitCode = 1;
+  }
+  if (!terms.includes('mailto:contact@interchouette.net')) {
+    console.error('terms HTML must publish the contact mailto');
+    process.exitCode = 1;
+  }
+
+  const privacy = await readFile(join(root, 'privacy/index.html'), 'utf8');
+  if (!privacy.includes('mailto:contact@interchouette.net')) {
+    console.error('privacy HTML must publish the contact mailto');
     process.exitCode = 1;
   }
 
@@ -199,9 +228,6 @@ async function mustPublishLegalIds() {
     Buffer.from('526f7a656e737472616174', 'hex').toString('utf8'),
     Buffer.from('313231344252', 'hex').toString('utf8'),
   ];
-  const contactNeedle = Buffer.from('Y29udGFjdEBpbnRlcmNob3VldHRlLm5ldA==', 'base64').toString(
-    'utf8',
-  );
   for (const rel of htmlPages) {
     const html = await readFile(join(root, rel), 'utf8');
     for (const needle of privateNeedles) {
@@ -209,10 +235,6 @@ async function mustPublishLegalIds() {
         console.error(`generated HTML must not publish a private street or postcode: ${rel}`);
         process.exitCode = 1;
       }
-    }
-    if (html.includes(contactNeedle)) {
-      console.error(`generated HTML must not publish the raw contact address: ${rel}`);
-      process.exitCode = 1;
     }
   }
 }

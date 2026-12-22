@@ -21,12 +21,26 @@ async function* walkHtml(dir) {
   }
 }
 
+const CONTACT_EMAIL = Buffer.from('Y29udGFjdEBpbnRlcmNob3VldHRlLm5ldA==', 'base64').toString(
+  'utf8',
+);
+
 function compactJsonLd(html) {
   return html.replace(
     /(<script\b[^>]*\btype=["']application\/ld\+json["'][^>]*>)([\s\S]*?)(<\/script>)/gi,
     (match, open, body, close) => {
       try {
-        return `${open}${JSON.stringify(JSON.parse(body))}${close}`;
+        const data = JSON.parse(body);
+        for (const node of data['@graph'] || []) {
+          if (node['@id'] !== 'https://interchouette.net/#org') {
+            continue;
+          }
+          node.email = CONTACT_EMAIL;
+          if (node.contactPoint) {
+            node.contactPoint.email = CONTACT_EMAIL;
+          }
+        }
+        return `${open}${JSON.stringify(data)}${close}`;
       } catch {
         return match;
       }

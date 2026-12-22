@@ -1,4 +1,4 @@
-import { afterNextRender, ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { ChatService } from '../../core/chat.service';
@@ -24,15 +24,8 @@ export class TermsPage {
   protected readonly copy = inject(LocaleService).copy;
   protected readonly activeTab = signal<TermsTabId>('intro');
   protected readonly tabs = TAB_ORDER;
-  protected readonly contactEmail = signal('');
-  protected readonly mailHref = signal('');
-
-  constructor() {
-    afterNextRender(() => {
-      this.contactEmail.set(decodeContactEmail());
-      this.mailHref.set(contactMailtoHref());
-    });
-  }
+  protected readonly contactEmail = signal(decodeContactEmail());
+  protected readonly mailHref = signal(contactMailtoHref());
 
   protected tabLabel(id: TermsTabId): string {
     const terms = this.copy.terms;

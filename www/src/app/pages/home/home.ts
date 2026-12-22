@@ -1,5 +1,4 @@
 import {
-  afterNextRender,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
@@ -35,19 +34,12 @@ export class HomePage {
   /** Feature gate only (may still be warming). */
   protected readonly chatEnabled = CHAT_WIDGET_ENABLED;
   protected readonly radioEnabled = RADIO_WIDGET_ENABLED;
-  protected readonly email = signal('');
-  protected readonly mailHref = signal<string | null>(null);
+  protected readonly email = signal(decodeContactEmail());
+  protected readonly mailHref = signal<string | null>(contactMailtoHref());
   protected readonly whatsappHref = 'https://wa.me/31620808454';
   protected readonly copied = signal(false);
   protected readonly logoHintVisible = signal(false);
   protected readonly logoHintCopy = signal('');
-
-  constructor() {
-    afterNextRender(() => {
-      this.email.set(decodeContactEmail());
-      this.mailHref.set(contactMailtoHref());
-    });
-  }
 
   private copyClearTimer: ReturnType<typeof setTimeout> | null = null;
 
