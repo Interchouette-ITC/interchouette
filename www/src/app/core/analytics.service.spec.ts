@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GA_MEASUREMENT_ID } from './analytics.constants';
 import { AnalyticsService } from './analytics.service';
-import { CONSENT_STORAGE_KEY } from './chat.constants';
+import { CONSENT_COOKIE_NAME, CONSENT_STORAGE_KEY } from './chat.constants';
 import { contactMailtoHref } from './contact-email';
 import { ConsentService } from './consent.service';
 
@@ -39,6 +39,7 @@ describe('AnalyticsService', () => {
   beforeEach(() => {
     stubHost('interchouette.net');
     localStorage.removeItem(CONSENT_STORAGE_KEY);
+    document.cookie = `${CONSENT_COOKIE_NAME}=; Path=/; Max-Age=0`;
   });
 
   afterEach(() => {
@@ -48,6 +49,7 @@ describe('AnalyticsService', () => {
       value: originalLocation,
     });
     localStorage.removeItem(CONSENT_STORAGE_KEY);
+    document.cookie = `${CONSENT_COOKIE_NAME}=; Path=/; Max-Age=0`;
     TestBed.resetTestingModule();
     document.head
       .querySelectorAll('script[src*="googletagmanager.com"]')

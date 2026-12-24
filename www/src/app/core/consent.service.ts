@@ -1,9 +1,11 @@
 import { isPlatformBrowser } from '@angular/common';
 import { inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
 
-import { CONSENT_STORAGE_KEY } from './chat.constants';
+import { CONSENT_COOKIE_DOMAIN, CONSENT_COOKIE_NAME, CONSENT_STORAGE_KEY } from './chat.constants';
 
 export type ConsentChoice = 'accepted' | 'rejected';
+
+type AnalyticsStorage = 'granted' | 'denied';
 
 /**
  * Light non-essential cookie consent (analytics / similar).
@@ -25,9 +27,24 @@ export class ConsentService {
       const raw = localStorage.getItem(CONSENT_STORAGE_KEY);
       if (raw === 'accepted' || raw === 'rejected') {
         this.choice.set(raw);
+        if (!this.readCookie()) {
+          this.writeCookie(raw === 'accepted' ? 'granted' : 'denied');
+        }
+        return;
       }
     } catch {
       /* private mode */
+    }
+    const cookie = this.readCookie();
+    if (cookie === 'granted' || cookie === 'denied') {
+      const choice: ConsentChoice = cookie === 'granted' ? 'accepted' : 'rejected';
+      this.choice.set(choice);
+      try {
+        localStorage.setItem(CONSENT_STORAGE_KEY, choice);
+      } catch {
+        /* private mode */
+      }
+      this.updateGtag(cookie);
     }
   }
 
@@ -59,5 +76,39 @@ export class ConsentService {
     } catch {
       /* private mode */
     }
+    this.writeCookie(value === 'accepted' ? 'granted' : 'denied');
+  }
+
+  private readCookie(): AnalyticsStorage | '' {
+    const parts = document.cookie.split(';');
+    let value: AnalyticsStorage | '' = '';
+    for (const part of parts) {
+      const trimmed = part.trim();
+      if (!trimmed.startsWith(`${CONSENT_COOKIE_NAME}=`)) {
+        continue;
+      }
+      const candidate = trimmed.slice(CONSENT_COOKIE_NAME.length + 1);
+      if (candidate === 'granted' || candidate === 'denied') {
+        value = candidate;
+      }
+    }
+    return value;
+  }
+
+  private writeCookie(value: AnalyticsStorage): void {
+    document.cookie = `${CONSENT_COOKIE_NAME}=; Path=/; Max-Age=0`;
+    document.cookie = `${CONSENT_COOKIE_NAME}=${value}; Domain=${CONSENT_COOKIE_DOMAIN}; Path=/; Max-Age=31536000; SameSite=Lax; Secure`;
+  }
+
+  private updateGtag(analyticsStorage: AnalyticsStorage): void {
+    const gtag = (
+      globalThis as typeof globalThis & {
+        gtag?: (...args: unknown[]) => void;
+      }
+    ).gtag;
+    if (typeof gtag !== 'function') {
+      return;
+    }
+    gtag('consent', 'update', { analytics_storage: analyticsStorage });
   }
 }
