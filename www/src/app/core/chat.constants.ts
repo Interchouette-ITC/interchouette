@@ -68,3 +68,9 @@ export const BOOKING_SCHEDULE_URL = 'https://calendar.app.google/tw9hhtJkmcssZQC
 
 /** Non-essential cookie / analytics consent choice. */
 export const CONSENT_STORAGE_KEY = 'ic.consent.v1';
+
+/** Shared consent cookie read by first-party hosts on this domain. */
+export const CONSENT_COOKIE_NAME = 'itc_consent';
+
+/** Cookie Domain attribute for the shared consent cookie. */
+export const CONSENT_COOKIE_DOMAIN = '.interchouette.net';

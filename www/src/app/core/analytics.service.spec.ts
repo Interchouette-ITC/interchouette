@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { GA_MEASUREMENT_ID } from './analytics.constants';
 import { AnalyticsService } from './analytics.service';
-import { CONSENT_STORAGE_KEY } from './chat.constants';
+import { CONSENT_COOKIE_NAME, CONSENT_STORAGE_KEY } from './chat.constants';
 import { contactMailtoHref } from './contact-email';
 import { ConsentService } from './consent.service';
 
@@ -39,6 +39,7 @@ describe('AnalyticsService', () => {
   beforeEach(() => {
     stubHost('interchouette.net');
     localStorage.removeItem(CONSENT_STORAGE_KEY);
+    document.cookie = `${CONSENT_COOKIE_NAME}=; Path=/; Max-Age=0`;
   });
 
   afterEach(() => {
@@ -48,6 +49,7 @@ describe('AnalyticsService', () => {
       value: originalLocation,
     });
     localStorage.removeItem(CONSENT_STORAGE_KEY);
+    document.cookie = `${CONSENT_COOKIE_NAME}=; Path=/; Max-Age=0`;
     TestBed.resetTestingModule();
     document.head
       .querySelectorAll('script[src*="googletagmanager.com"]')
@@ -105,6 +107,21 @@ describe('AnalyticsService', () => {
 
     const update = dataLayerCalls().find((call) => call[0] === 'consent' && call[1] === 'update');
     expect(update?.[2]).toEqual({ analytics_storage: 'granted' });
+  });
+
+  it('keeps analytics denied when the shared cookie withdraws a stored acceptance', () => {
+    localStorage.setItem(CONSENT_STORAGE_KEY, 'accepted');
+    document.cookie = `${CONSENT_COOKIE_NAME}=denied; Path=/`;
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), AnalyticsService, ConsentService],
+    });
+    TestBed.inject(AnalyticsService).init();
+
+    const updates = dataLayerCalls().filter(
+      (call) => call[0] === 'consent' && call[1] === 'update',
+    );
+    expect(updates.at(-1)?.[2]).toEqual({ analytics_storage: 'denied' });
+    expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toBe('rejected');
   });
 
   it('updates consent from the banner Accept / Decline actions', () => {
