@@ -80,4 +80,30 @@ describe('ConsentService', () => {
     expect(writes.some((value) => value.includes(`${CONSENT_COOKIE_NAME}=granted`))).toBe(true);
     expect(writes.some((value) => value.includes('Domain=.interchouette.net'))).toBe(true);
   });
+
+  it('lets a denied shared cookie override a stale localStorage acceptance', () => {
+    localStorage.setItem(CONSENT_STORAGE_KEY, 'accepted');
+    document.cookie = `${CONSENT_COOKIE_NAME}=denied; Path=/`;
+    const consent = TestBed.inject(ConsentService);
+
+    consent.hydrate();
+
+    expect(consent.choice()).toBe('rejected');
+    expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toBe('rejected');
+    const update = dataLayerCalls().find((call) => call[0] === 'consent' && call[1] === 'update');
+    expect(update?.[2]).toEqual({ analytics_storage: 'denied' });
+  });
+
+  it('lets a granted shared cookie override a stale localStorage rejection', () => {
+    localStorage.setItem(CONSENT_STORAGE_KEY, 'rejected');
+    document.cookie = `${CONSENT_COOKIE_NAME}=granted; Path=/`;
+    const consent = TestBed.inject(ConsentService);
+
+    consent.hydrate();
+
+    expect(consent.choice()).toBe('accepted');
+    expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toBe('accepted');
+    const update = dataLayerCalls().find((call) => call[0] === 'consent' && call[1] === 'update');
+    expect(update?.[2]).toEqual({ analytics_storage: 'granted' });
+  });
 });

@@ -109,6 +109,21 @@ describe('AnalyticsService', () => {
     expect(update?.[2]).toEqual({ analytics_storage: 'granted' });
   });
 
+  it('keeps analytics denied when the shared cookie withdraws a stored acceptance', () => {
+    localStorage.setItem(CONSENT_STORAGE_KEY, 'accepted');
+    document.cookie = `${CONSENT_COOKIE_NAME}=denied; Path=/`;
+    TestBed.configureTestingModule({
+      providers: [provideRouter([]), AnalyticsService, ConsentService],
+    });
+    TestBed.inject(AnalyticsService).init();
+
+    const updates = dataLayerCalls().filter(
+      (call) => call[0] === 'consent' && call[1] === 'update',
+    );
+    expect(updates.at(-1)?.[2]).toEqual({ analytics_storage: 'denied' });
+    expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toBe('rejected');
+  });
+
   it('updates consent from the banner Accept / Decline actions', () => {
     TestBed.configureTestingModule({
       providers: [provideRouter([]), AnalyticsService, ConsentService],

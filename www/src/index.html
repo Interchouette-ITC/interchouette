@@ -31,8 +31,27 @@
           wait_for_update: 500,
         });
         try {
-          if (localStorage.getItem('ic.consent.v1') === 'accepted') {
-            window.gtag('consent', 'update', { analytics_storage: 'granted' });
+          let consent = '';
+          const parts = document.cookie.split(';');
+          for (let i = 0; i !== parts.length; i++) {
+            const part = parts[i].trim();
+            if (part.indexOf('itc_consent=') === 0) {
+              const candidate = part.slice(12);
+              if (candidate === 'granted' || candidate === 'denied') {
+                consent = candidate;
+              }
+            }
+          }
+          if (!consent) {
+            const stored = localStorage.getItem('ic.consent.v1');
+            if (stored === 'accepted') {
+              consent = 'granted';
+            } else if (stored === 'rejected') {
+              consent = 'denied';
+            }
+          }
+          if (consent === 'granted' || consent === 'denied') {
+            window.gtag('consent', 'update', { analytics_storage: consent });
           }
         } catch {
           /* private mode */

@@ -18,33 +18,24 @@ export class ConsentService {
   /** `null` = not decided yet (show banner). */
   readonly choice = signal<ConsentChoice | null>(null);
 
-  /** Read any stored decision (browser only). */
+  /** Read any stored decision (browser only). The shared cookie wins over localStorage. */
   hydrate(): void {
     if (!isPlatformBrowser(this.platformId)) {
+      return;
+    }
+    const cookie = this.readCookie();
+    if (cookie === 'granted' || cookie === 'denied') {
+      this.applyChoice(cookie === 'granted' ? 'accepted' : 'rejected', cookie);
       return;
     }
     try {
       const raw = localStorage.getItem(CONSENT_STORAGE_KEY);
       if (raw === 'accepted' || raw === 'rejected') {
-        this.choice.set(raw);
-        if (!this.readCookie()) {
-          this.writeCookie(raw === 'accepted' ? 'granted' : 'denied');
-        }
-        return;
+        this.applyChoice(raw, raw === 'accepted' ? 'granted' : 'denied');
+        this.writeCookie(raw === 'accepted' ? 'granted' : 'denied');
       }
     } catch {
       /* private mode */
-    }
-    const cookie = this.readCookie();
-    if (cookie === 'granted' || cookie === 'denied') {
-      const choice: ConsentChoice = cookie === 'granted' ? 'accepted' : 'rejected';
-      this.choice.set(choice);
-      try {
-        localStorage.setItem(CONSENT_STORAGE_KEY, choice);
-      } catch {
-        /* private mode */
-      }
-      this.updateGtag(cookie);
     }
   }
 
@@ -71,12 +62,22 @@ export class ConsentService {
     if (!isPlatformBrowser(this.platformId)) {
       return;
     }
+    this.storeChoice(value);
+    this.writeCookie(value === 'accepted' ? 'granted' : 'denied');
+  }
+
+  private applyChoice(choice: ConsentChoice, analyticsStorage: AnalyticsStorage): void {
+    this.choice.set(choice);
+    this.storeChoice(choice);
+    this.updateGtag(analyticsStorage);
+  }
+
+  private storeChoice(value: ConsentChoice): void {
     try {
       localStorage.setItem(CONSENT_STORAGE_KEY, value);
     } catch {
       /* private mode */
     }
-    this.writeCookie(value === 'accepted' ? 'granted' : 'denied');
   }
 
   private readCookie(): AnalyticsStorage | '' {
