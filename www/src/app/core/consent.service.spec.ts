@@ -106,4 +106,95 @@ describe('ConsentService', () => {
     const update = dataLayerCalls().find((call) => call[0] === 'consent' && call[1] === 'update');
     expect(update?.[2]).toEqual({ analytics_storage: 'granted' });
   });
+
+  function setSharedCookie(value: 'granted' | 'denied'): void {
+    document.cookie = `${CONSENT_COOKIE_NAME}=; Path=/; Max-Age=0`;
+    document.cookie = `${CONSENT_COOKIE_NAME}=${value}; Path=/`;
+  }
+
+  function lastConsentUpdate(): unknown {
+    return dataLayerCalls()
+      .filter((call) => call[0] === 'consent' && call[1] === 'update')
+      .at(-1)?.[2];
+  }
+
+  it('applies a withdrawal made elsewhere when the open tab regains focus', () => {
+    setSharedCookie('granted');
+    const consent = TestBed.inject(ConsentService);
+    consent.hydrate();
+    consent.watchSharedCookie();
+    consent.watchSharedCookie();
+    expect(consent.choice()).toBe('accepted');
+
+    setSharedCookie('denied');
+    window.dispatchEvent(new Event('focus'));
+
+    expect(consent.choice()).toBe('rejected');
+    expect(localStorage.getItem(CONSENT_STORAGE_KEY)).toBe('rejected');
+    expect(lastConsentUpdate()).toEqual({ analytics_storage: 'denied' });
+  });
+
+  it('applies an acceptance made elsewhere on pageshow and when the tab becomes visible', () => {
+    setSharedCookie('denied');
+    const consent = TestBed.inject(ConsentService);
+    consent.hydrate();
+    consent.watchSharedCookie();
+    expect(consent.choice()).toBe('rejected');
+
+    setSharedCookie('granted');
+    window.dispatchEvent(new Event('pageshow'));
+
+    expect(consent.choice()).toBe('accepted');
+    expect(lastConsentUpdate()).toEqual({ analytics_storage: 'granted' });
+
+    setSharedCookie('denied');
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    expect(consent.choice()).toBe('rejected');
+    expect(lastConsentUpdate()).toEqual({ analytics_storage: 'denied' });
+  });
+
+  it('stops re-reading the shared cookie once the injector is destroyed', () => {
+    setSharedCookie('granted');
+    const consent = TestBed.inject(ConsentService);
+    consent.hydrate();
+    consent.watchSharedCookie();
+    TestBed.resetTestingModule();
+
+    setSharedCookie('denied');
+    window.dispatchEvent(new Event('focus'));
+
+    expect(consent.choice()).toBe('accepted');
+  });
+
+  it('does not send another gtag consent update when activation events find the same choice', () => {
+    setSharedCookie('granted');
+    const consent = TestBed.inject(ConsentService);
+    consent.hydrate();
+    consent.watchSharedCookie();
+    const updatesBefore = dataLayerCalls().filter(
+      (call) => call[0] === 'consent' && call[1] === 'update',
+    ).length;
+    expect(updatesBefore).toBe(1);
+
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('pageshow'));
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    const updatesAfter = dataLayerCalls().filter(
+      (call) => call[0] === 'consent' && call[1] === 'update',
+    ).length;
+    expect(updatesAfter).toBe(updatesBefore);
+    expect(consent.choice()).toBe('accepted');
+
+    setSharedCookie('denied');
+    window.dispatchEvent(new Event('focus'));
+
+    expect(consent.choice()).toBe('rejected');
+    expect(lastConsentUpdate()).toEqual({ analytics_storage: 'denied' });
+    expect(
+      dataLayerCalls().filter((call) => call[0] === 'consent' && call[1] === 'update').length,
+    ).toBe(updatesBefore + 1);
+  });
 });

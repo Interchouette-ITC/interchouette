@@ -48,6 +48,7 @@ export class AnalyticsService {
       return;
     }
     this.consent.hydrate();
+    this.consent.watchSharedCookie();
     this.armBoot();
   }
 
