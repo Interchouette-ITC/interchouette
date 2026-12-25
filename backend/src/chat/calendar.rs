@@ -527,39 +527,9 @@ pub fn format_current_date_line(now_utc: DateTime<Utc>, tz_name: &str) -> String
     let local = ts.to_zoned_datetime(tz);
     let label = local.time_zone().iana_name().unwrap_or(resolved_name);
     format!(
-        "Today is {} ({label}). Resolve relative dates (today, tomorrow, next week) and          missing years from this date; if a month/day has already passed this year,          use next year.",
+        "Today is {} ({label}). Resolve relative dates (today, tomorrow, next week) and missing years from this date; if a month/day has already passed this year, use next year.",
         local.strftime("%A, %Y-%m-%d"),
     )
-}
-
-/// Compute end datetime by adding `duration_minutes` to a naive ISO 8601 start.
-///
-/// Accepts `"YYYY-MM-DDTHH:MM:SS"` or `"YYYY-MM-DDTHH:MM"`. Returns the same format.
-///
-/// # Errors
-/// Returns an error when the start string is malformed or the end overflows midnight.
-#[cfg(test)]
-fn end_time(start: &str, duration_minutes: u32) -> anyhow::Result<String> {
-    let (date_part, time_part) = start
-        .split_once('T')
-        .ok_or_else(|| anyhow::anyhow!("invalid start datetime: {start}"))?;
-    let parts: Vec<u32> = time_part
-        .split(':')
-        .map(str::parse::<u32>)
-        .collect::<Result<_, _>>()
-        .map_err(|e| anyhow::anyhow!("invalid time: {e}"))?;
-    let (h, m, s) = match parts.as_slice() {
-        [h, m] => (*h, *m, 0u32),
-        [h, m, s] => (*h, *m, *s),
-        _ => anyhow::bail!("unexpected time parts in: {start}"),
-    };
-    let total_mins = h * 60 + m + duration_minutes;
-    let nh = total_mins / 60;
-    let nm = total_mins % 60;
-    if nh >= 24 {
-        anyhow::bail!("end time overflows midnight for start {start}");
-    }
-    Ok(format!("{date_part}T{nh:02}:{nm:02}:{s:02}"))
 }
 
 // ---- Booking intent extraction ----
@@ -631,23 +601,6 @@ pub fn strip_booking_tag(reply: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_end_time_basic() {
-        assert_eq!(
-            end_time("2026-08-25T14:00:00", 90).unwrap(),
-            "2026-08-25T15:30:00"
-        );
-        assert_eq!(
-            end_time("2026-08-25T10:00:00", 90).unwrap(),
-            "2026-08-25T11:30:00"
-        );
-    }
-
-    #[test]
-    fn test_end_time_overflow() {
-        assert!(end_time("2026-08-25T23:00:00", 90).is_err());
-    }
 
     #[test]
     fn test_extract_booking_tag_full() {
