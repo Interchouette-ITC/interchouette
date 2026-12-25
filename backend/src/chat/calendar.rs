@@ -15,6 +15,8 @@
 
 use std::sync::Arc;
 
+use chrono::{DateTime, Duration, FixedOffset, NaiveDateTime, SecondsFormat, Utc};
+use jiff::tz::{AmbiguousOffset, TimeZone as JiffTimeZone};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tokio::sync::RwLock;
@@ -128,12 +130,11 @@ impl CalendarClient {
             .inner
             .as_ref()
             .ok_or_else(|| anyhow::anyhow!("CalendarClient not configured"))?;
+        let tz = slot_timezone();
+        let time_min_rfc = resolve_slot_rfc3339(time_min, &tz)?;
+        let time_max_rfc = resolve_slot_rfc3339(time_max, &tz)?;
         let token = self.access_token().await?;
-        let body = json!({
-            "timeMin": time_min,
-            "timeMax": time_max,
-            "items": [{ "id": inner.calendar_id }]
-        });
+        let body = freebusy_body(&inner.calendar_id, &time_min_rfc, &time_max_rfc);
         let freebusy_raw = inner
             .http
             .post(FREEBUSY_ENDPOINT)
@@ -167,21 +168,12 @@ impl CalendarClient {
         let token = self.access_token().await?;
         let url = EVENTS_ENDPOINT.replace("{id}", &inner.calendar_id);
         let tz = slot_timezone();
-        let end = end_time(&req.start, slot_minutes())?;
-        let busy = self.busy_intervals(&req.start, &end).await?;
-        if overlaps_requested_slot(&req.start, &end, &busy) {
+        let (start_rfc, end_rfc) = slot_window_rfc3339(&req.start, slot_minutes(), &tz)?;
+        let busy = self.busy_intervals(&start_rfc, &end_rfc).await?;
+        if overlaps_requested_slot(&start_rfc, &end_rfc, &busy) {
             anyhow::bail!("{SLOT_TAKEN_ERROR_PREFIX} requested slot is already occupied");
         }
-        let body = json!({
-            "summary": format!("Meeting with {} {}", req.first_name, req.last_name),
-            "start": { "dateTime": req.start, "timeZone": tz },
-            "end":   { "dateTime": end,        "timeZone": tz },
-            "attendees": [{
-                "email":       req.email,
-                "displayName": format!("{} {}", req.first_name, req.last_name),
-            }],
-            "sendUpdates": "all"
-        });
+        let body = event_insert_body(req, &start_rfc, &end_rfc, &tz);
         // Append sendUpdates as a query param in the URL directly.
         let url_with_params = format!("{url}?sendUpdates=all");
         let resp_raw = inner
@@ -255,7 +247,41 @@ fn overlaps_requested_slot(start: &str, end: &str, busy: &[BusyInterval]) -> boo
         .any(|it| interval_overlaps(start, end, &it.start, &it.end))
 }
 
+fn freebusy_body(calendar_id: &str, time_min: &str, time_max: &str) -> serde_json::Value {
+    json!({
+        "timeMin": time_min,
+        "timeMax": time_max,
+        "items": [{ "id": calendar_id }]
+    })
+}
+
+fn event_insert_body(
+    req: &BookingRequest,
+    start_rfc3339: &str,
+    end_rfc3339: &str,
+    time_zone: &str,
+) -> serde_json::Value {
+    json!({
+        "summary": format!("Meeting with {} {}", req.first_name, req.last_name),
+        "start": { "dateTime": start_rfc3339, "timeZone": time_zone },
+        "end":   { "dateTime": end_rfc3339,   "timeZone": time_zone },
+        "attendees": [{
+            "email":       req.email,
+            "displayName": format!("{} {}", req.first_name, req.last_name),
+        }],
+        "sendUpdates": "all"
+    })
+}
+
 fn interval_overlaps(a_start: &str, a_end: &str, b_start: &str, b_end: &str) -> bool {
+    if let (Ok(a_s), Ok(a_e), Ok(b_s), Ok(b_e)) = (
+        DateTime::parse_from_rfc3339(a_start),
+        DateTime::parse_from_rfc3339(a_end),
+        DateTime::parse_from_rfc3339(b_start),
+        DateTime::parse_from_rfc3339(b_end),
+    ) {
+        return a_s < b_e && a_e > b_s;
+    }
     a_start < b_end && a_end > b_start
 }
 
@@ -332,7 +358,6 @@ pub fn format_busy_snippet(busy: &[BusyInterval], time_min: &str, time_max: &str
 /// RFC3339 UTC window covering the next `days` days from now (for away-mode hints).
 #[must_use]
 pub fn upcoming_freebusy_window(days: i64) -> (String, String) {
-    use chrono::{Duration, SecondsFormat, Utc};
     let start = Utc::now();
     let end = start + Duration::days(days.max(1));
     (
@@ -375,33 +400,142 @@ pub fn slot_timezone() -> String {
         .unwrap_or_else(|| "Europe/Amsterdam".into())
 }
 
-/// Compute end datetime by adding `duration_minutes` to a naive ISO 8601 start.
+fn parse_timezone(tz_name: &str) -> anyhow::Result<JiffTimeZone> {
+    JiffTimeZone::get(tz_name.trim())
+        .map_err(|_| anyhow::anyhow!("invalid IANA timezone: {tz_name}"))
+}
+
+fn parse_naive_datetime(input: &str) -> anyhow::Result<NaiveDateTime> {
+    let trimmed = input.trim();
+    NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M:%S")
+        .or_else(|_| NaiveDateTime::parse_from_str(trimmed, "%Y-%m-%dT%H:%M"))
+        .map_err(|e| anyhow::anyhow!("invalid start datetime '{input}': {e}"))
+}
+
+fn format_fixed_rfc3339(dt: DateTime<FixedOffset>) -> String {
+    let use_z = dt.offset().local_minus_utc() == 0;
+    dt.to_rfc3339_opts(SecondsFormat::AutoSi, use_z)
+}
+
+fn resolve_datetime_in_tz(input: &str, tz_name: &str) -> anyhow::Result<ParsedSlot> {
+    let trimmed = input.trim();
+    if let Ok(dt) = DateTime::parse_from_rfc3339(trimmed) {
+        return Ok(ParsedSlot::Fixed(dt));
+    }
+    let tz = parse_timezone(tz_name)?;
+    let naive = parse_naive_datetime(trimmed)?;
+    let civil: jiff::civil::DateTime = naive
+        .format("%Y-%m-%dT%H:%M:%S")
+        .to_string()
+        .parse()
+        .map_err(|e| anyhow::anyhow!("invalid start datetime '{input}': {e}"))?;
+    let offset = match tz.to_ambiguous_zoned_datetime(civil).offset() {
+        AmbiguousOffset::Unambiguous { offset } => offset,
+        AmbiguousOffset::Fold { before, .. } => before,
+        AmbiguousOffset::Gap { .. } => {
+            anyhow::bail!("non-existent local time '{input}' in timezone '{tz_name}'")
+        }
+    };
+    let zoned = offset
+        .to_timestamp(civil)
+        .map_err(|e| anyhow::anyhow!("invalid start datetime '{input}': {e}"))?
+        .to_zoned_datetime(tz);
+    Ok(ParsedSlot::Zoned(zoned))
+}
+
+enum ParsedSlot {
+    Fixed(DateTime<FixedOffset>),
+    Zoned(jiff::ZonedDateTime),
+}
+
+impl ParsedSlot {
+    fn to_rfc3339(&self) -> String {
+        match self {
+            Self::Fixed(dt) => format_fixed_rfc3339(*dt),
+            Self::Zoned(zdt) => zdt.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string(),
+        }
+    }
+
+    fn plus_minutes(&self, minutes: u32) -> anyhow::Result<Self> {
+        let mins = i64::from(minutes);
+        match self {
+            Self::Fixed(dt) => Ok(Self::Fixed(*dt + Duration::minutes(mins))),
+            Self::Zoned(zdt) => {
+                let next_ts = zdt
+                    .timestamp()
+                    .checked_add(jiff::SignedDuration::from_mins(mins))
+                    .map_err(|e| anyhow::anyhow!("end time overflow: {e}"))?;
+                Ok(Self::Zoned(
+                    next_ts.to_zoned_datetime(zdt.time_zone().clone()),
+                ))
+            }
+        }
+    }
+}
+
+/// Normalize a slot datetime to RFC 3339 with an explicit UTC offset.
 ///
-/// Accepts `"YYYY-MM-DDTHH:MM:SS"` or `"YYYY-MM-DDTHH:MM"`. Returns the same format.
+/// Strings that already carry an offset (e.g. `Z` or `+01:00`) keep their instant and offset.
+/// Naive strings (`YYYY-MM-DDTHH:MM:SS` or `YYYY-MM-DDTHH:MM`) are interpreted in `tz_name`.
+/// On fall-back DST ambiguity, the earliest offset is chosen; spring-forward gaps return an error.
 ///
 /// # Errors
-/// Returns an error when the start string is malformed or the end overflows midnight.
-pub fn end_time(start: &str, duration_minutes: u32) -> anyhow::Result<String> {
-    let (date_part, time_part) = start
-        .split_once('T')
-        .ok_or_else(|| anyhow::anyhow!("invalid start datetime: {start}"))?;
-    let parts: Vec<u32> = time_part
-        .split(':')
-        .map(str::parse::<u32>)
-        .collect::<Result<_, _>>()
-        .map_err(|e| anyhow::anyhow!("invalid time: {e}"))?;
-    let (h, m, s) = match parts.as_slice() {
-        [h, m] => (*h, *m, 0u32),
-        [h, m, s] => (*h, *m, *s),
-        _ => anyhow::bail!("unexpected time parts in: {start}"),
-    };
-    let total_mins = h * 60 + m + duration_minutes;
-    let nh = total_mins / 60;
-    let nm = total_mins % 60;
-    if nh >= 24 {
-        anyhow::bail!("end time overflows midnight for start {start}");
-    }
-    Ok(format!("{date_part}T{nh:02}:{nm:02}:{s:02}"))
+/// Returns an error if `tz_name` is unknown, `input` cannot be parsed, or the local time does
+/// not exist because of a DST spring-forward transition.
+pub fn resolve_slot_rfc3339(input: &str, tz_name: &str) -> anyhow::Result<String> {
+    Ok(resolve_datetime_in_tz(input, tz_name)?.to_rfc3339())
+}
+
+/// Build an RFC 3339 `(start, end)` window by adding `duration_minutes` to start.
+///
+/// Naive datetimes are interpreted in `tz_name`; adding minutes uses timezone-aware instants so
+/// DST transitions and midnight crossings produce accurate offsets and dates.
+///
+/// # Errors
+/// Returns an error when `tz_name` is invalid, `start` cannot be parsed, or the local time falls
+/// inside a DST spring-forward gap.
+pub fn slot_window_rfc3339(
+    start: &str,
+    duration_minutes: u32,
+    tz_name: &str,
+) -> anyhow::Result<(String, String)> {
+    let start_dt = resolve_datetime_in_tz(start, tz_name)?;
+    let end_dt = start_dt.plus_minutes(duration_minutes)?;
+    Ok((start_dt.to_rfc3339(), end_dt.to_rfc3339()))
+}
+
+fn resolve_tz(tz_name: &str) -> (JiffTimeZone, String) {
+    parse_timezone(tz_name).map_or_else(
+        |_| {
+            (
+                JiffTimeZone::get("Europe/Amsterdam").unwrap_or(JiffTimeZone::UTC),
+                "Europe/Amsterdam".to_string(),
+            )
+        },
+        |tz| {
+            let label = tz.iana_name().unwrap_or_else(|| tz_name.trim()).to_string();
+            (tz, label)
+        },
+    )
+}
+
+/// Resolved IANA timezone from `GCAL_TIMEZONE` (falling back to "Europe/Amsterdam").
+#[must_use]
+pub fn resolved_slot_timezone() -> String {
+    resolve_tz(&slot_timezone()).1
+}
+
+/// Format the current date instruction line for the chat system prompt in `tz_name`.
+#[must_use]
+pub fn format_current_date_line(now_utc: DateTime<Utc>, tz_name: &str) -> String {
+    let (tz, label) = resolve_tz(tz_name);
+    let ts =
+        jiff::Timestamp::from_second(now_utc.timestamp()).unwrap_or(jiff::Timestamp::UNIX_EPOCH);
+    let local = ts.to_zoned_datetime(tz);
+    format!(
+        "Today is {} ({label}). Resolve relative dates (today, tomorrow, next week) and missing years from this date; if a month/day has already passed this year, use next year.",
+        local.strftime("%A, %Y-%m-%d"),
+    )
 }
 
 // ---- Booking intent extraction ----
@@ -473,23 +607,6 @@ pub fn strip_booking_tag(reply: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn test_end_time_basic() {
-        assert_eq!(
-            end_time("2026-08-25T14:00:00", 90).unwrap(),
-            "2026-08-25T15:30:00"
-        );
-        assert_eq!(
-            end_time("2026-08-25T10:00:00", 90).unwrap(),
-            "2026-08-25T11:30:00"
-        );
-    }
-
-    #[test]
-    fn test_end_time_overflow() {
-        assert!(end_time("2026-08-25T23:00:00", 90).is_err());
-    }
 
     #[test]
     fn test_extract_booking_tag_full() {
@@ -571,5 +688,152 @@ mod tests {
         );
         assert!(text.contains("2026-08-21T10:00:00Z"));
         assert!(text.contains("busy intervals"));
+    }
+
+    #[test]
+    fn resolve_slot_rfc3339_winter_and_summer_amsterdam() {
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T11:00:00", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T11:00:00+01:00"
+        );
+        assert_eq!(
+            resolve_slot_rfc3339("2026-07-06T11:00:00", "Europe/Amsterdam").unwrap(),
+            "2026-07-06T11:00:00+02:00"
+        );
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T11:00", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T11:00:00+01:00"
+        );
+    }
+
+    #[test]
+    fn resolve_slot_rfc3339_preserves_offsets_and_utc() {
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T10:00:00Z", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T10:00:00Z"
+        );
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T11:00:00+01:00", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T11:00:00+01:00"
+        );
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T10:00:00.100Z", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T10:00:00.100Z"
+        );
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T10:00:00.900Z", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T10:00:00.900Z"
+        );
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T11:00:00.250000+01:00", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T11:00:00.250+01:00"
+        );
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T11:00:00.250125+01:00", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T11:00:00.250125+01:00"
+        );
+    }
+
+    #[test]
+    fn resolve_slot_rfc3339_dst_and_validation() {
+        // Spring-forward gap in Europe/Amsterdam (2026-03-29 02:00 -> 03:00).
+        assert!(resolve_slot_rfc3339("2026-03-29T02:30:00", "Europe/Amsterdam").is_err());
+        // Fall-back ambiguous hour picks the earliest (+02:00).
+        assert_eq!(
+            resolve_slot_rfc3339("2026-10-25T02:30:00", "Europe/Amsterdam").unwrap(),
+            "2026-10-25T02:30:00+02:00"
+        );
+        assert!(resolve_slot_rfc3339("2027-01-06T11:00:00", "Mars/Olympus").is_err());
+        assert!(resolve_slot_rfc3339("not-a-date", "Europe/Amsterdam").is_err());
+    }
+
+    #[test]
+    fn slot_window_rfc3339_handles_normal_dst_and_midnight() {
+        assert_eq!(
+            slot_window_rfc3339("2027-01-06T11:00:00", 45, "Europe/Amsterdam").unwrap(),
+            (
+                "2027-01-06T11:00:00+01:00".to_string(),
+                "2027-01-06T11:45:00+01:00".to_string(),
+            )
+        );
+        // 45 minutes across the spring-forward jump lands at 03:30+02:00.
+        assert_eq!(
+            slot_window_rfc3339("2026-03-29T01:45:00", 45, "Europe/Amsterdam").unwrap(),
+            (
+                "2026-03-29T01:45:00+01:00".to_string(),
+                "2026-03-29T03:30:00+02:00".to_string(),
+            )
+        );
+        // Crosses midnight cleanly instead of failing.
+        assert_eq!(
+            slot_window_rfc3339("2027-01-06T23:30:00", 45, "Europe/Amsterdam").unwrap(),
+            (
+                "2027-01-06T23:30:00+01:00".to_string(),
+                "2027-01-07T00:15:00+01:00".to_string(),
+            )
+        );
+    }
+
+    #[test]
+    fn overlap_detection_compares_mixed_offsets_and_utc() {
+        // 11:00+01:00 == 10:00Z; 11:45+01:00 == 10:45Z.
+        let busy_same = vec![BusyInterval {
+            start: "2027-01-06T10:30:00Z".into(),
+            end: "2027-01-06T11:00:00Z".into(),
+        }];
+        assert!(overlaps_requested_slot(
+            "2027-01-06T11:00:00+01:00",
+            "2027-01-06T11:45:00+01:00",
+            &busy_same,
+        ));
+
+        // 11:00Z == 12:00+01:00, after the slot ends (lexicographic comparison would be wrong).
+        let busy_after = vec![BusyInterval {
+            start: "2027-01-06T11:00:00Z".into(),
+            end: "2027-01-06T12:00:00Z".into(),
+        }];
+        assert!(!overlaps_requested_slot(
+            "2027-01-06T11:00:00+01:00",
+            "2027-01-06T11:45:00+01:00",
+            &busy_after,
+        ));
+    }
+
+    #[test]
+    fn request_bodies_carry_rfc3339_offsets() {
+        let (start, end) =
+            slot_window_rfc3339("2027-01-06T11:00:00", 45, "Europe/Amsterdam").unwrap();
+        let fb = freebusy_body("primary", &start, &end);
+        assert_eq!(fb["timeMin"], "2027-01-06T11:00:00+01:00");
+        assert_eq!(fb["timeMax"], "2027-01-06T11:45:00+01:00");
+
+        let req = BookingRequest {
+            first_name: "Ada".into(),
+            last_name: "Lovelace".into(),
+            email: "ada@example.com".into(),
+            start: "2027-01-06T11:00:00".into(),
+        };
+        let ev = event_insert_body(&req, &start, &end, "Europe/Amsterdam");
+        assert_eq!(ev["start"]["dateTime"], "2027-01-06T11:00:00+01:00");
+        assert_eq!(ev["start"]["timeZone"], "Europe/Amsterdam");
+        assert_eq!(ev["end"]["dateTime"], "2027-01-06T11:45:00+01:00");
+        assert_eq!(ev["end"]["timeZone"], "Europe/Amsterdam");
+    }
+
+    #[test]
+    fn format_current_date_line_rolls_over_in_amsterdam() {
+        let utc_late = DateTime::parse_from_rfc3339("2026-12-24T23:30:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let line = format_current_date_line(utc_late, "Europe/Amsterdam");
+        assert!(line.contains("Today is Friday, 2026-12-25 (Europe/Amsterdam)."));
+        assert!(line.contains("Resolve relative dates"));
+        assert!(line.contains("already passed"));
+
+        let utc_summer = DateTime::parse_from_rfc3339("2026-07-06T12:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let summer = format_current_date_line(utc_summer, "Europe/Amsterdam");
+        assert!(summer.contains("Today is Monday, 2026-07-06 (Europe/Amsterdam)."));
     }
 }
