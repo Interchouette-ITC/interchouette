@@ -1,5 +1,5 @@
-import { isPlatformBrowser } from '@angular/common';
-import { inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
+import { DOCUMENT, isPlatformBrowser } from '@angular/common';
+import { DestroyRef, inject, Injectable, PLATFORM_ID, signal } from '@angular/core';
 
 import { CONSENT_COOKIE_DOMAIN, CONSENT_COOKIE_NAME, CONSENT_STORAGE_KEY } from './chat.constants';
 
@@ -14,6 +14,38 @@ type AnalyticsStorage = 'granted' | 'denied';
 @Injectable({ providedIn: 'root' })
 export class ConsentService {
   private readonly platformId = inject(PLATFORM_ID);
+  private readonly doc = inject(DOCUMENT);
+  private readonly destroyRef = inject(DestroyRef);
+  private watching = false;
+
+  /**
+   * Re-read the shared cookie when the tab becomes active again (focus, pageshow,
+   * visibilitychange), so a choice made on another subdomain applies without a reload.
+   */
+  watchSharedCookie(): void {
+    if (this.watching || !isPlatformBrowser(this.platformId)) {
+      return;
+    }
+    const view = this.doc.defaultView;
+    if (!view) {
+      return;
+    }
+    this.watching = true;
+    const sync = (): void => this.hydrate();
+    const syncIfVisible = (): void => {
+      if (this.doc.visibilityState === 'visible') {
+        this.hydrate();
+      }
+    };
+    view.addEventListener('focus', sync);
+    view.addEventListener('pageshow', sync);
+    this.doc.addEventListener('visibilitychange', syncIfVisible);
+    this.destroyRef.onDestroy(() => {
+      view.removeEventListener('focus', sync);
+      view.removeEventListener('pageshow', sync);
+      this.doc.removeEventListener('visibilitychange', syncIfVisible);
+    });
+  }
 
   /** `null` = not decided yet (show banner). */
   readonly choice = signal<ConsentChoice | null>(null);

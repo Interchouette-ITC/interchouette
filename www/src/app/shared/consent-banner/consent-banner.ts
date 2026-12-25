@@ -1,5 +1,12 @@
 import { isPlatformBrowser } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, PLATFORM_ID, signal } from '@angular/core';
+import {
+  ChangeDetectionStrategy,
+  Component,
+  effect,
+  inject,
+  PLATFORM_ID,
+  signal,
+} from '@angular/core';
 import { RouterLink } from '@angular/router';
 
 import { AnalyticsService } from '../../core/analytics.service';
@@ -31,7 +38,11 @@ export class ConsentBanner {
       return;
     }
     this.consent.hydrate();
+    this.consent.watchSharedCookie();
     this.visible.set(this.consent.pending());
+    effect(() => {
+      this.visible.set(this.consent.pending());
+    });
   }
 
   protected accept(): void {
