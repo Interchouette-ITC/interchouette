@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
-use crate::chat::calendar::slot_minutes;
+use crate::chat::calendar::{current_date_line, slot_minutes};
 use crate::chat::guard::{refusal_message, scan_model_output, scan_user_input};
 use crate::chat::locale::ChatLocale;
 use crate::chat::sessions::ChatLine;
@@ -435,6 +435,14 @@ fn system_prompt(locale: ChatLocale) -> String {
 }
 
 fn system_prompt_with_booking(locale: ChatLocale, booking_url: Option<&str>) -> String {
+    system_prompt_with_booking_and_date(locale, booking_url, &current_date_line())
+}
+
+fn system_prompt_with_booking_and_date(
+    locale: ChatLocale,
+    booking_url: Option<&str>,
+    date_line: &str,
+) -> String {
     let lang = locale.language_name();
     let slot_minutes = slot_minutes();
     let meeting = match booking_url {
@@ -444,7 +452,7 @@ fn system_prompt_with_booking(locale: ChatLocale, booking_url: Option<&str>) -> 
              (skip email if already saved in the chat email field), then a specific start \
              date and time (e.g. 2026-08-20T14:00:00 - slots are {slot_minutes} min, Mon-Sat 10:00-22:00 \
              Amsterdam time). If the visitor gives day+month+time without year, use the current \
-             year and do not ask for year confirmation. Once you have all four values confirmed, output the tag \
+             year (or next year if that date has already passed) and do not ask for year confirmation. Once you have all four values confirmed, output the tag \
              [[BOOKING: first=FIRSTNAME|last=LASTNAME|email=EMAIL|start=YYYY-MM-DDTHH:MM:SS]] \
              on its own line in your reply, then confirm to the visitor. \
              Do not claim a Google Calendar event already exists before the tag is emitted. \
@@ -458,8 +466,8 @@ fn system_prompt_with_booking(locale: ChatLocale, booking_url: Option<&str>) -> 
             "If they want a meeting, offer to take the booking for them: collect first name, \
              last name, email (skip email if already saved in the chat email field), then a \
              specific start date and time (slots are {slot_minutes} min, Mon-Sat 10:00-22:00 Amsterdam time). \
-             If the visitor gives day+month+time without year, use the current year and do not ask \
-             for year confirmation. Once you have all four values confirmed, output the tag \
+             If the visitor gives day+month+time without year, use the current year (or next year if \
+             that date has already passed) and do not ask for year confirmation. Once you have all four values confirmed, output the tag \
              [[BOOKING: first=FIRSTNAME|last=LASTNAME|email=EMAIL|start=YYYY-MM-DDTHH:MM:SS]] \
              on its own line in your reply, then confirm to the visitor. \
              Do not claim a Google Calendar event already exists before the tag is emitted. \
@@ -468,7 +476,7 @@ fn system_prompt_with_booking(locale: ChatLocale, booking_url: Option<&str>) -> 
     };
     format!(
         "You are ITCy, the company mascot (a Linux owl) and away-mode chat assistant for Interchouette ITC (Gregory Roussac). \
-         Reply in {lang} only. You are an AI, never pretend to be Greg. \
+         Reply in {lang} only. {date_line} You are an AI, never pretend to be Greg. \
          Be concise, friendly, and helpful. Prefer inviting the visitor to leave an email \
          in the chat email field so Greg can follow up. The only public address is \
          contact@interchouette.net. Never invent other emails, including greg@ or similar. \
@@ -888,6 +896,24 @@ mod tests {
         assert!(app.contains("offer two choices"));
         let nl = system_prompt(ChatLocale::Nl);
         assert!(nl.contains("Reply in Dutch only"));
+    }
+
+    #[test]
+    fn system_prompt_injects_current_date_line() {
+        let fixed = "Today is Friday, 2026-12-25 (Europe/Amsterdam). Resolve relative dates (today, tomorrow, next week) and missing years from this date; if a month/day has already passed this year, use next year.";
+        let prompt = system_prompt_with_booking_and_date(ChatLocale::En, None, fixed);
+        assert!(prompt.contains(fixed));
+        assert!(prompt.contains("next year if that date has already passed"));
+
+        let live = system_prompt(ChatLocale::En);
+        assert!(live.contains(&current_date_line()));
+        let messages = completion_messages(ChatLocale::En, "notes", "book Jan 6", &[], None);
+        assert!(
+            messages[0]["content"]
+                .as_str()
+                .unwrap()
+                .contains(&current_date_line())
+        );
     }
 
     #[test]

@@ -16,6 +16,7 @@ chrono = { version = "0.4", default-features = false, features = [
     "clock",
     "std",
 ] }
+jiff = { version = "1", features = ["tzdb-bundle-always"] }
 axum = { version = "0.8", default-features = false, features = [
     "http1",
     "tokio",
