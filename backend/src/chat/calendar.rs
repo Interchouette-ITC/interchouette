@@ -414,7 +414,7 @@ fn parse_naive_datetime(input: &str) -> anyhow::Result<NaiveDateTime> {
 
 fn format_fixed_rfc3339(dt: DateTime<FixedOffset>) -> String {
     let use_z = dt.offset().local_minus_utc() == 0;
-    dt.to_rfc3339_opts(SecondsFormat::Secs, use_z)
+    dt.to_rfc3339_opts(SecondsFormat::AutoSi, use_z)
 }
 
 fn resolve_datetime_in_tz(input: &str, tz_name: &str) -> anyhow::Result<ParsedSlot> {
@@ -504,28 +504,34 @@ pub fn slot_window_rfc3339(
     Ok((start_dt.to_rfc3339(), end_dt.to_rfc3339()))
 }
 
-/// Current date instruction line for the chat system prompt, evaluated in `GCAL_TIMEZONE`
-/// (default "Europe/Amsterdam").
-#[must_use]
-pub fn current_date_line() -> String {
-    let tz_name = slot_timezone();
-    format_current_date_line(Utc::now(), &tz_name)
-}
-
-pub fn format_current_date_line(now_utc: DateTime<Utc>, tz_name: &str) -> String {
-    let (tz, resolved_name) = parse_timezone(tz_name).map_or_else(
+fn resolve_tz(tz_name: &str) -> (JiffTimeZone, String) {
+    parse_timezone(tz_name).map_or_else(
         |_| {
             (
                 JiffTimeZone::get("Europe/Amsterdam").unwrap_or(JiffTimeZone::UTC),
-                "Europe/Amsterdam",
+                "Europe/Amsterdam".to_string(),
             )
         },
-        |tz| (tz, tz_name.trim()),
-    );
+        |tz| {
+            let label = tz.iana_name().unwrap_or_else(|| tz_name.trim()).to_string();
+            (tz, label)
+        },
+    )
+}
+
+/// Resolved IANA timezone from `GCAL_TIMEZONE` (falling back to "Europe/Amsterdam").
+#[must_use]
+pub fn resolved_slot_timezone() -> String {
+    resolve_tz(&slot_timezone()).1
+}
+
+/// Format the current date instruction line for the chat system prompt in `tz_name`.
+#[must_use]
+pub fn format_current_date_line(now_utc: DateTime<Utc>, tz_name: &str) -> String {
+    let (tz, label) = resolve_tz(tz_name);
     let ts =
         jiff::Timestamp::from_second(now_utc.timestamp()).unwrap_or(jiff::Timestamp::UNIX_EPOCH);
     let local = ts.to_zoned_datetime(tz);
-    let label = local.time_zone().iana_name().unwrap_or(resolved_name);
     format!(
         "Today is {} ({label}). Resolve relative dates (today, tomorrow, next week) and missing years from this date; if a month/day has already passed this year, use next year.",
         local.strftime("%A, %Y-%m-%d"),
@@ -709,6 +715,22 @@ mod tests {
         assert_eq!(
             resolve_slot_rfc3339("2027-01-06T11:00:00+01:00", "Europe/Amsterdam").unwrap(),
             "2027-01-06T11:00:00+01:00"
+        );
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T10:00:00.100Z", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T10:00:00.100Z"
+        );
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T10:00:00.900Z", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T10:00:00.900Z"
+        );
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T11:00:00.250000+01:00", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T11:00:00.250+01:00"
+        );
+        assert_eq!(
+            resolve_slot_rfc3339("2027-01-06T11:00:00.250125+01:00", "Europe/Amsterdam").unwrap(),
+            "2027-01-06T11:00:00.250125+01:00"
         );
     }
 

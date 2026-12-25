@@ -8,7 +8,9 @@ use std::collections::BTreeSet;
 
 use serde_json::{Value, json};
 
-use crate::chat::calendar::{current_date_line, slot_minutes};
+use chrono::{DateTime, Utc};
+
+use crate::chat::calendar::{format_current_date_line, resolved_slot_timezone, slot_minutes};
 use crate::chat::guard::{refusal_message, scan_model_output, scan_user_input};
 use crate::chat::locale::ChatLocale;
 use crate::chat::sessions::ChatLine;
@@ -430,18 +432,21 @@ fn required_env(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|s| !s.is_empty())
 }
 
-fn system_prompt(locale: ChatLocale) -> String {
-    system_prompt_with_booking(locale, required_env("BOOKING_SCHEDULE_URL").as_deref())
-}
-
-fn system_prompt_with_booking(locale: ChatLocale, booking_url: Option<&str>) -> String {
-    system_prompt_with_booking_and_date(locale, booking_url, &current_date_line())
+fn system_prompt_at(
+    locale: ChatLocale,
+    booking_url: Option<&str>,
+    now_utc: DateTime<Utc>,
+    slot_tz: &str,
+) -> String {
+    let date_line = format_current_date_line(now_utc, slot_tz);
+    system_prompt_with_booking_and_date(locale, booking_url, &date_line, slot_tz)
 }
 
 fn system_prompt_with_booking_and_date(
     locale: ChatLocale,
     booking_url: Option<&str>,
     date_line: &str,
+    slot_tz: &str,
 ) -> String {
     let lang = locale.language_name();
     let slot_minutes = slot_minutes();
@@ -451,7 +456,7 @@ fn system_prompt_with_booking_and_date(
              (1) You book for them: collect first name, last name, email \
              (skip email if already saved in the chat email field), then a specific start \
              date and time (e.g. 2026-08-20T14:00:00 - slots are {slot_minutes} min, Mon-Sat 10:00-22:00 \
-             Amsterdam time). If the visitor gives day+month+time without year, use the current \
+             {slot_tz}). If the visitor gives day+month+time without year, use the current \
              year (or next year if that date has already passed) and do not ask for year confirmation. Once you have all four values confirmed, output the tag \
              [[BOOKING: first=FIRSTNAME|last=LASTNAME|email=EMAIL|start=YYYY-MM-DDTHH:MM:SS]] \
              on its own line in your reply, then confirm to the visitor. \
@@ -465,7 +470,7 @@ fn system_prompt_with_booking_and_date(
         _ => format!(
             "If they want a meeting, offer to take the booking for them: collect first name, \
              last name, email (skip email if already saved in the chat email field), then a \
-             specific start date and time (slots are {slot_minutes} min, Mon-Sat 10:00-22:00 Amsterdam time). \
+             specific start date and time (slots are {slot_minutes} min, Mon-Sat 10:00-22:00 {slot_tz}). \
              If the visitor gives day+month+time without year, use the current year (or next year if \
              that date has already passed) and do not ask for year confirmation. Once you have all four values confirmed, output the tag \
              [[BOOKING: first=FIRSTNAME|last=LASTNAME|email=EMAIL|start=YYYY-MM-DDTHH:MM:SS]] \
@@ -567,8 +572,34 @@ fn completion_messages(
     history: &[ChatLine],
     visitor_email: Option<&str>,
 ) -> Vec<Value> {
+    completion_messages_at(
+        locale,
+        context,
+        visitor_text,
+        history,
+        visitor_email,
+        Utc::now(),
+        &resolved_slot_timezone(),
+    )
+}
+
+fn completion_messages_at(
+    locale: ChatLocale,
+    context: &str,
+    visitor_text: &str,
+    history: &[ChatLine],
+    visitor_email: Option<&str>,
+    now_utc: DateTime<Utc>,
+    slot_tz: &str,
+) -> Vec<Value> {
+    let prompt = system_prompt_at(
+        locale,
+        required_env("BOOKING_SCHEDULE_URL").as_deref(),
+        now_utc,
+        slot_tz,
+    );
     let mut messages = vec![
-        json!({ "role": "system", "content": system_prompt(locale) }),
+        json!({ "role": "system", "content": prompt }),
         json!({ "role": "user", "content": format!("Public notes:\n{context}") }),
         json!({ "role": "system", "content": visitor_email_note(visitor_email) }),
     ];
@@ -867,7 +898,10 @@ mod tests {
 
     #[test]
     fn system_prompt_asks_for_locale() {
-        let en = system_prompt(ChatLocale::En);
+        let now = DateTime::parse_from_rfc3339("2026-12-25T10:00:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let en = system_prompt_at(ChatLocale::En, None, now, "Europe/Amsterdam");
         assert!(en.contains("Reply in English only"));
         assert!(en.contains("do not greet or re-introduce yourself"));
         assert!(en.contains("on-site assistant"));
@@ -878,9 +912,11 @@ mod tests {
         assert!(en.contains("contact@interchouette.net"));
         assert!(en.contains("Never invent other emails"));
         assert!(en.contains("offer to take the booking") || en.contains("offer two choices"));
-        let booked = system_prompt_with_booking(
+        let booked = system_prompt_at(
             ChatLocale::En,
             Some("https://calendar.google.com/calendar/appointments/schedules/example"),
+            now,
+            "Europe/Amsterdam",
         );
         assert!(booked.contains("calendar.google.com/calendar/appointments"));
         assert!(booked.contains("first name, last name"));
@@ -888,32 +924,52 @@ mod tests {
         assert!(booked.contains("Do not claim a Google Calendar event already exists"));
         assert!(booked.contains("offer two choices"));
         assert!(!booked.contains("no public booking page yet"));
-        let app = system_prompt_with_booking(
+        let app = system_prompt_at(
             ChatLocale::En,
             Some("https://calendar.app.google/tw9hhtJkmcssZQCY7"),
+            now,
+            "Europe/Amsterdam",
         );
         assert!(app.contains("calendar.app.google"));
         assert!(app.contains("offer two choices"));
-        let nl = system_prompt(ChatLocale::Nl);
+        let nl = system_prompt_at(ChatLocale::Nl, None, now, "Europe/Amsterdam");
         assert!(nl.contains("Reply in Dutch only"));
     }
 
     #[test]
     fn system_prompt_injects_current_date_line() {
         let fixed = "Today is Friday, 2026-12-25 (Europe/Amsterdam). Resolve relative dates (today, tomorrow, next week) and missing years from this date; if a month/day has already passed this year, use next year.";
-        let prompt = system_prompt_with_booking_and_date(ChatLocale::En, None, fixed);
+        let prompt =
+            system_prompt_with_booking_and_date(ChatLocale::En, None, fixed, "Europe/Amsterdam");
         assert!(prompt.contains(fixed));
         assert!(prompt.contains("next year if that date has already passed"));
 
-        let live = system_prompt(ChatLocale::En);
-        assert!(live.contains(&current_date_line()));
-        let messages = completion_messages(ChatLocale::En, "notes", "book Jan 6", &[], None);
-        assert!(
-            messages[0]["content"]
-                .as_str()
-                .unwrap()
-                .contains(&current_date_line())
+        let fixed_now = DateTime::parse_from_rfc3339("2026-12-24T23:30:00Z")
+            .unwrap()
+            .with_timezone(&Utc);
+        let expected = format_current_date_line(fixed_now, "Europe/Amsterdam");
+        let at_prompt = system_prompt_at(ChatLocale::En, None, fixed_now, "Europe/Amsterdam");
+        assert!(at_prompt.contains(&expected));
+        let messages = completion_messages_at(
+            ChatLocale::En,
+            "notes",
+            "book Jan 6",
+            &[],
+            None,
+            fixed_now,
+            "Europe/Amsterdam",
         );
+        assert!(messages[0]["content"].as_str().unwrap().contains(&expected));
+
+        // Single configured zone applies to both date line and slot-hours text.
+        let ny_expected = format_current_date_line(fixed_now, "America/New_York");
+        for booking_url in [None, Some("https://calendar.app.google/example")] {
+            let ny_prompt =
+                system_prompt_at(ChatLocale::En, booking_url, fixed_now, "America/New_York");
+            assert!(ny_prompt.contains(&ny_expected));
+            assert!(ny_prompt.contains("Mon-Sat 10:00-22:00 America/New_York"));
+            assert!(!ny_prompt.contains("Amsterdam"));
+        }
     }
 
     #[test]
