@@ -99,9 +99,12 @@ export class ConsentService {
   }
 
   private applyChoice(choice: ConsentChoice, analyticsStorage: AnalyticsStorage): void {
+    const changed = this.choice() !== choice;
     this.choice.set(choice);
     this.storeChoice(choice);
-    this.updateGtag(analyticsStorage);
+    if (changed) {
+      this.updateGtag(analyticsStorage);
+    }
   }
 
   private storeChoice(value: ConsentChoice): void {

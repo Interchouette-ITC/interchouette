@@ -166,4 +166,35 @@ describe('ConsentService', () => {
 
     expect(consent.choice()).toBe('accepted');
   });
+
+  it('does not send another gtag consent update when activation events find the same choice', () => {
+    setSharedCookie('granted');
+    const consent = TestBed.inject(ConsentService);
+    consent.hydrate();
+    consent.watchSharedCookie();
+    const updatesBefore = dataLayerCalls().filter(
+      (call) => call[0] === 'consent' && call[1] === 'update',
+    ).length;
+    expect(updatesBefore).toBe(1);
+
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new Event('pageshow'));
+    document.dispatchEvent(new Event('visibilitychange'));
+
+    const updatesAfter = dataLayerCalls().filter(
+      (call) => call[0] === 'consent' && call[1] === 'update',
+    ).length;
+    expect(updatesAfter).toBe(updatesBefore);
+    expect(consent.choice()).toBe('accepted');
+
+    setSharedCookie('denied');
+    window.dispatchEvent(new Event('focus'));
+
+    expect(consent.choice()).toBe('rejected');
+    expect(lastConsentUpdate()).toEqual({ analytics_storage: 'denied' });
+    expect(
+      dataLayerCalls().filter((call) => call[0] === 'consent' && call[1] === 'update').length,
+    ).toBe(updatesBefore + 1);
+  });
 });
