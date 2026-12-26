@@ -1,8 +1,7 @@
-//! HTTP fetch helpers for public social profile pages.
+//! Browser fetch helpers for public social profile pages.
 
-use std::{process::Stdio, time::Duration};
+use std::process::Stdio;
 
-use reqwest::Client;
 use tokio::{
     io::{AsyncBufRead, AsyncBufReadExt, AsyncWriteExt, BufReader},
     process::Command,
@@ -17,10 +16,31 @@ use super::xvfb::Xvfb;
 const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
 const BROWSER_SCRIPT: &str = include_str!("browser.cjs");
 
+#[derive(Clone, Copy)]
+enum BrowserSource {
+    LinkedIn,
+    X,
+}
+
+impl BrowserSource {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::LinkedIn => "linkedin",
+            Self::X => "x",
+        }
+    }
+
+    const fn label(self) -> &'static str {
+        match self {
+            Self::LinkedIn => "LinkedIn",
+            Self::X => "X",
+        }
+    }
+}
+
 /// Outbound fetch client for news sources.
 #[derive(Clone)]
 pub struct NewsFetcher {
-    http: Client,
     fetch_limit: usize,
 }
 
@@ -42,12 +62,7 @@ impl NewsFetcher {
             .ok()
             .and_then(|v| v.parse().ok())
             .unwrap_or(8);
-        let http = Client::builder()
-            .user_agent(BROWSER_USER_AGENT)
-            .timeout(Duration::from_secs(25))
-            .build()
-            .unwrap_or_else(|_| Client::new());
-        Self { http, fetch_limit }
+        Self { fetch_limit }
     }
 
     /// Fetch and parse ITC company `LinkedIn` posts.
@@ -55,7 +70,10 @@ impl NewsFetcher {
         let profile_url: String =
             "https://www.linkedin.com/company/interchouette-itc/posts/?feedView=all".into();
         let fetch_url = "https://www.linkedin.com/company/interchouette-itc";
-        match self.fetch_linkedin_html(fetch_url).await {
+        match self
+            .fetch_browser_html(fetch_url, BrowserSource::LinkedIn)
+            .await
+        {
             Ok(html) => {
                 let feed = linkedin_feed(&html, profile_url, self.fetch_limit);
                 if feed.error.is_none() {
@@ -74,7 +92,10 @@ impl NewsFetcher {
     /// Fetch and parse the ITC X timeline (pinned tweet skipped by parser).
     pub async fn fetch_itc_x(&self) -> NewsFeed {
         let profile_url: String = "https://x.com/interchouette".into();
-        match self.fetch_html(&profile_url).await {
+        match self
+            .fetch_browser_html(&profile_url, BrowserSource::X)
+            .await
+        {
             Ok(html) => {
                 let items = parse_x(&html, &profile_url, self.fetch_limit);
                 if items.is_empty() {
@@ -84,6 +105,7 @@ impl NewsFetcher {
                         error: Some("X timeline could not be parsed".into()),
                     };
                 }
+                tracing::info!(posts = items.len(), "X refresh succeeded");
                 NewsFeed {
                     items,
                     profile_url,
@@ -98,11 +120,14 @@ impl NewsFetcher {
         }
     }
 
-    async fn fetch_linkedin_html(&self, url: &str) -> Result<String, String> {
-        tracing::info!("starting fresh Tor for LinkedIn refresh");
+    async fn fetch_browser_html(&self, url: &str, source: BrowserSource) -> Result<String, String> {
+        tracing::info!(
+            source = source.label(),
+            "starting fresh Tor for news refresh"
+        );
         let mut tor = Tor::start().await?;
-        tracing::info!("Tor bootstrapped for LinkedIn refresh");
-        let result = self.fetch_with_browser(url, tor.socks_addr()).await;
+        tracing::info!(source = source.label(), "Tor bootstrapped for news refresh");
+        let result = self.fetch_with_browser(url, tor.socks_addr(), source).await;
         match (result, tor.stop().await) {
             (result, Ok(())) => result,
             (Ok(_), Err(err)) => Err(err),
@@ -114,6 +139,7 @@ impl NewsFetcher {
         &self,
         url: &str,
         socks_addr: std::net::SocketAddr,
+        source: BrowserSource,
     ) -> Result<String, String> {
         let headless = browser_headless_enabled();
         let host_display = std::env::var_os("DISPLAY").filter(|value| !value.is_empty());
@@ -129,12 +155,13 @@ impl NewsFetcher {
             Some(display)
         };
         tracing::info!(
+            source = source.label(),
             headless,
             virtual_display = xvfb.is_some(),
-            "starting Puppeteer for LinkedIn through Tor"
+            "starting Puppeteer through Tor"
         );
         let result = self
-            .run_browser_process(url, socks_addr, display.as_deref(), headless)
+            .run_browser_process(url, socks_addr, display.as_deref(), headless, source)
             .await;
         let stop_result = match xvfb.as_mut() {
             Some(server) => server.stop().await,
@@ -153,6 +180,7 @@ impl NewsFetcher {
         socks_addr: std::net::SocketAddr,
         display: Option<&std::ffi::OsStr>,
         headless: bool,
+        source: BrowserSource,
     ) -> Result<String, String> {
         let mut command = Command::new("node");
         command.env_clear();
@@ -172,12 +200,17 @@ impl NewsFetcher {
             command.env("DISPLAY", display);
         }
         command.env("NEWS_BROWSER_MODULE_DIR", env!("CARGO_MANIFEST_DIR"));
-        let input = serde_json::to_vec(&serde_json::json!({
+        let mut input = serde_json::json!({
             "url": url,
             "socksAddr": socks_addr.to_string(),
             "headless": headless,
-        }))
-        .map_err(|err| format!("LinkedIn browser input failed: {err}"))?;
+            "source": source.as_str(),
+        });
+        if matches!(source, BrowserSource::X) {
+            input["userAgent"] = serde_json::Value::String(BROWSER_USER_AGENT.into());
+        }
+        let input = serde_json::to_vec(&input)
+            .map_err(|err| format!("news browser input failed: {err}"))?;
         let mut child = command
             .args(["-e", BROWSER_SCRIPT])
             .stdin(Stdio::piped())
@@ -186,21 +219,21 @@ impl NewsFetcher {
             .kill_on_drop(true)
             .process_group(0)
             .spawn()
-            .map_err(|err| format!("LinkedIn browser start failed: {err}"))?;
+            .map_err(|err| format!("news browser start failed: {err}"))?;
         let browser_pgid = child.id();
         let stderr = child
             .stderr
             .take()
-            .ok_or_else(|| "LinkedIn browser stderr unavailable".to_string())?;
+            .ok_or_else(|| "news browser stderr unavailable".to_string())?;
         let stderr_task = tokio::spawn(Self::collect_browser_stderr(BufReader::new(stderr)));
         let mut stdin = child
             .stdin
             .take()
-            .ok_or_else(|| "LinkedIn browser stdin unavailable".to_string())?;
+            .ok_or_else(|| "news browser stdin unavailable".to_string())?;
         stdin
             .write_all(&input)
             .await
-            .map_err(|err| format!("LinkedIn browser input failed: {err}"))?;
+            .map_err(|err| format!("news browser input failed: {err}"))?;
         drop(stdin);
         let output = child.wait_with_output().await;
         // Chromium helpers can outlive node; tear down the process group.
@@ -212,17 +245,17 @@ impl NewsFetcher {
         }
         let stderr = stderr_task
             .await
-            .map_err(|err| format!("LinkedIn browser log task failed: {err}"))??;
-        let output = output.map_err(|err| format!("LinkedIn browser process failed: {err}"))?;
+            .map_err(|err| format!("news browser log task failed: {err}"))??;
+        let output = output.map_err(|err| format!("news browser process failed: {err}"))?;
         if !output.status.success() {
             return Err(format!(
-                "LinkedIn browser exited with {}: {}",
+                "news browser exited with {}: {}",
                 output.status,
                 stderr.trim()
             ));
         }
         String::from_utf8(output.stdout)
-            .map_err(|err| format!("LinkedIn browser returned invalid UTF-8: {err}"))
+            .map_err(|err| format!("news browser returned invalid UTF-8: {err}"))
     }
 
     async fn collect_browser_stderr<R: AsyncBufRead + Unpin>(reader: R) -> Result<String, String> {
@@ -231,10 +264,10 @@ impl NewsFetcher {
         while let Some(line) = lines
             .next_line()
             .await
-            .map_err(|err| format!("LinkedIn browser log read failed: {err}"))?
+            .map_err(|err| format!("news browser log read failed: {err}"))?
         {
             if let Some(message) = line.strip_prefix("Puppeteer: ") {
-                tracing::info!(message, "LinkedIn Puppeteer");
+                tracing::info!(message, "news Puppeteer");
             } else {
                 if !errors.is_empty() {
                     errors.push('\n');
@@ -243,27 +276,6 @@ impl NewsFetcher {
             }
         }
         Ok(errors)
-    }
-
-    async fn fetch_html(&self, url: &str) -> Result<String, String> {
-        let resp = self
-            .http
-            .get(url)
-            .send()
-            .await
-            .map_err(|err| format!("fetch failed: {err}"))?;
-        if !resp.status().is_success() {
-            tracing::warn!(
-                host = resp.url().host_str().unwrap_or(""),
-                path = resp.url().path(),
-                status = %resp.status(),
-                "news upstream rejected request"
-            );
-            return Err(format!("fetch returned HTTP {}", resp.status()));
-        }
-        resp.text()
-            .await
-            .map_err(|err| format!("read body failed: {err}"))
     }
 }
 
@@ -304,11 +316,11 @@ mod tests {
 
     #[tokio::test]
     async fn browser_progress_is_separate_from_failure_details() {
-        let logs = b"Puppeteer: Chromium launched\nPuppeteer: LinkedIn navigation HTTP 403\nLinkedIn browser fetch failed: blocked\n";
+        let logs = b"Puppeteer: Chromium launched\nPuppeteer: LinkedIn navigation HTTP 403\nNews browser fetch failed: blocked\n";
         let errors = NewsFetcher::collect_browser_stderr(BufReader::new(&logs[..]))
             .await
             .expect("read browser logs");
-        assert_eq!(errors, "LinkedIn browser fetch failed: blocked");
+        assert_eq!(errors, "News browser fetch failed: blocked");
     }
 
     #[test]
