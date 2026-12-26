@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use chrono::{DateTime, Duration as ChronoDuration, Utc};
+use chrono::{DateTime, Duration as ChronoDuration, NaiveDate, Utc, Weekday};
 use md5::{Digest, Md5};
 use serde::{Deserialize, Serialize};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
@@ -141,8 +141,7 @@ impl NewsArchive {
         };
         match sqlx::query(
             r"
-            SELECT week_id,
-                   COALESCE(MAX(last_seen_at), MAX(published_at), '') AS fetched_at
+            SELECT week_id
             FROM news_items
             GROUP BY week_id
             ORDER BY week_id DESC
@@ -154,9 +153,13 @@ impl NewsArchive {
             Ok(rows) => {
                 let weeks = rows
                     .into_iter()
-                    .map(|row| NewsArchiveWeek {
-                        week_id: row.get("week_id"),
-                        fetched_at: row.get("fetched_at"),
+                    .map(|row| {
+                        let week_id: String = row.get("week_id");
+                        let fetched_at = week_monday_rfc3339(&week_id).unwrap_or_default();
+                        NewsArchiveWeek {
+                            week_id,
+                            fetched_at,
+                        }
                     })
                     .collect();
                 NewsArchiveIndex {
@@ -257,7 +260,7 @@ impl NewsArchive {
         }
         let rows = sqlx::query(
             r"
-            SELECT source, item_id, url, text, published_at, last_seen_at
+            SELECT source, item_id, url, text, published_at
             FROM news_items
             WHERE week_id = ?
             ORDER BY COALESCE(published_at, last_seen_at) DESC
@@ -276,14 +279,9 @@ impl NewsArchive {
         }
         let mut linkedin = Vec::new();
         let mut x = Vec::new();
-        let mut latest_seen = String::new();
         for row in rows {
             let source: String = row.get("source");
             let published_at: Option<String> = row.get("published_at");
-            let last_seen: String = row.get("last_seen_at");
-            if last_seen > latest_seen {
-                latest_seen = last_seen;
-            }
             let text: String = row.get("text");
             let item = NewsItem {
                 id: row.get("item_id"),
@@ -302,11 +300,7 @@ impl NewsArchive {
         sort_news_items_newest_first(&mut linkedin);
         sort_news_items_newest_first(&mut x);
         Some(NewsResponse {
-            fetched_at: if latest_seen.is_empty() {
-                Utc::now().to_rfc3339()
-            } else {
-                latest_seen
-            },
+            fetched_at: week_monday_rfc3339(week_id).unwrap_or_else(|| Utc::now().to_rfc3339()),
             cache_ttl_secs: 0,
             feeds: NewsFeeds {
                 itc_linkedin: NewsFeed {
@@ -551,6 +545,19 @@ fn content_hash(source: &str, item_id: &str, url: &str) -> String {
     output
 }
 
+/// Monday 00:00 UTC of an ISO week id (`YYYY-Www`).
+#[must_use]
+pub fn week_monday_rfc3339(week_id: &str) -> Option<String> {
+    if !is_valid_week_id(week_id) {
+        return None;
+    }
+    let year: i32 = week_id.get(..4)?.parse().ok()?;
+    let week: u32 = week_id.get(6..)?.parse().ok()?;
+    let monday = NaiveDate::from_isoywd_opt(year, week, Weekday::Mon)?;
+    let dt = monday.and_hms_opt(0, 0, 0)?.and_utc();
+    Some(dt.to_rfc3339())
+}
+
 /// ISO week id `YYYY-Www` from an RFC3339 timestamp (UTC).
 #[must_use]
 pub fn week_id_from_fetched_at(fetched_at: &str) -> Option<String> {
@@ -587,6 +594,19 @@ mod tests {
             week_id_from_fetched_at("2026-08-21T12:00:00Z").as_deref(),
             Some("2026-W34")
         );
+    }
+
+    #[test]
+    fn week_monday_is_iso_week_start() {
+        assert_eq!(
+            week_monday_rfc3339("2026-W33").as_deref(),
+            Some("2026-08-10T00:00:00+00:00")
+        );
+        assert_eq!(
+            week_id_from_fetched_at("2026-08-10T00:00:00+00:00").as_deref(),
+            Some("2026-W33")
+        );
+        assert!(week_monday_rfc3339("2026-W99").is_none());
     }
 
     #[test]
@@ -705,6 +725,14 @@ mod tests {
             .expect("archive snapshot");
         assert_eq!(snapshot.feeds.itc_linkedin.items.len(), 2);
         assert_eq!(snapshot.feeds.itc_x.items.len(), 0);
+        let index = archive.list_weeks("en").await;
+        assert_eq!(index.weeks.len(), 1);
+        assert_eq!(index.weeks[0].week_id, "2026-W35");
+        assert_eq!(index.weeks[0].fetched_at, "2026-08-24T00:00:00+00:00");
+        assert_eq!(
+            week.fetched_at, "2026-08-24T00:00:00+00:00",
+            "week header uses the ISO Monday, not scrape time"
+        );
 
         let latest = archive.latest_items("linkedin", 1).await;
         assert_eq!(latest.len(), 1);

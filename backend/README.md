@@ -59,18 +59,19 @@ Session, WebSocket, and `/v1/book` stay implemented but are omitted from the pub
 `DATABASE_URL` and `KNOWLEDGE_MCP_URL` are not used by this backend.
 The news archive uses `NEWS_DB` (SQLite), and the knowledge client uses `MCP_URL`.
 
-`GET /v1/news` (and RSS/Atom siblings) share one in-memory cache across locales (default 24 hours). Boot loads SQLite into a **fallback** slot only (no Chromium, no TTL). A successful live scrape starts the normal TTL; archive data never counts as fresh. On the VPS, a daily root cron (`make refresh-news` in itc-vps, 01:30) requests `/v1/news` after the 23-hour TTL so one scrape runs every day. When live data is missing/expired (for example after a restart), requests return cached/archived data immediately and start one background scrape (never more than one at a time, and at most one attempt per hour), so a slow or blocked LinkedIn never stalls the API or relaunches Chromium per request. Successful scrapes **merge** into SQLite (by stable post id; ISO week from `published_at`; keep 52 weeks). When `NEWS_GITHUB_TOKEN` is set on the API, it **pulls** `db/news.db` on boot and **pushes** after a merge that changed rows. The `/news` page and `/archive` call this API. LinkedIn is scraped anonymously over Tor (no session cookie).
+`GET /v1/news` (and RSS/Atom siblings) share one in-memory cache across locales (default 24 hours). Boot loads SQLite into a **fallback** slot only (no Chromium, no TTL). A successful live scrape starts the normal TTL; archive data never counts as fresh. On the VPS, a daily root cron (`make refresh-news` in itc-vps, 01:30) requests `/v1/news` after the 23-hour TTL so one scrape runs every day. When live data is missing/expired (for example after a restart), requests return cached/archived data immediately and start one background scrape (never more than one at a time, and at most one attempt per hour), so a slow or blocked source never stalls the API or relaunches Chromium per request. Successful scrapes **merge** into SQLite (by stable post id; ISO week from `published_at`; keep 52 weeks). When `NEWS_GITHUB_TOKEN` is set on the API, it **pulls** `db/news.db` on boot and **pushes** after a merge that changed rows. The `/news` page and `/archive` call this API. LinkedIn and X are scraped anonymously over Tor (no session cookie).
 
-Each live LinkedIn scrape starts a fresh Tor process and uses Puppeteer through
-its local SOCKS proxy (headless by default; set `NEWS_BROWSER_HEADLESS=0` for
-headful + Xvfb). X continues to use the normal HTTP client. The Docker image
-includes Tor, Chromium, and Xvfb. For local runs, install Node.js 22.12 or newer,
-run `npm ci` in `backend`, and provide `tor` on `PATH` and Chromium at
-`/usr/bin/chromium`. Set `PUPPETEER_EXECUTABLE_PATH` to use another Chromium
-executable. If the browser or Tor fails, LinkedIn falls back to archive rows.
-Cloudflare may still block browser requests.
+Each live LinkedIn or X scrape starts a fresh Tor process and uses Puppeteer
+through its local SOCKS proxy (headless by default; set `NEWS_BROWSER_HEADLESS=0`
+for headful + Xvfb). X is requested with a normal Chrome user agent, because the
+default headless user agent is rejected. The Docker image includes Tor, Chromium,
+and Xvfb. For local runs, install Node.js 22.12 or newer, run `npm ci` in
+`backend`, and provide `tor` on `PATH` and Chromium at `/usr/bin/chromium`. Set
+`PUPPETEER_EXECUTABLE_PATH` to use another Chromium executable. If the browser
+or Tor fails, that source falls back to archive rows. Cloudflare may still block
+browser requests.
 The API logs the start of each refresh, Tor bootstrap, Puppeteer launch and
-navigation status, and the number of successfully parsed LinkedIn posts.
+navigation status, and the number of successfully parsed posts.
 Failed refreshes log the error and whether cached or archived posts were used.
 Chromium's sandbox requires user namespaces. A local Docker test succeeded
 with `--security-opt seccomp=unconfined`, which disables Docker's seccomp
