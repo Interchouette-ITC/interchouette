@@ -173,6 +173,10 @@ impl NewsState {
             },
         };
         self.archive.upsert_week(locale, &response).await;
+        // The X API returns more posts than the page shows so the archive can catch up.
+        let limit = self.fetcher.fetch_limit();
+        response.feeds.itc_linkedin.items.truncate(limit);
+        response.feeds.itc_x.items.truncate(limit);
         let cached = self.cache.get_stale().await;
         self.restore_failed_feed(
             "linkedin",

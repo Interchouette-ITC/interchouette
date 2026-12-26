@@ -142,7 +142,7 @@ impl NewsArchive {
         match sqlx::query(
             r"
             SELECT week_id,
-                   COALESCE(MAX(last_seen_at), MAX(published_at), '') AS fetched_at
+                   COALESCE(MAX(published_at), MAX(last_seen_at), '') AS newest_at
             FROM news_items
             GROUP BY week_id
             ORDER BY week_id DESC
@@ -154,9 +154,14 @@ impl NewsArchive {
             Ok(rows) => {
                 let weeks = rows
                     .into_iter()
-                    .map(|row| NewsArchiveWeek {
-                        week_id: row.get("week_id"),
-                        fetched_at: row.get("fetched_at"),
+                    .map(|row| {
+                        let week_id: String = row.get("week_id");
+                        let newest_at: String = row.get("newest_at");
+                        let fetched_at = iso_week_monday(&week_id).unwrap_or(newest_at);
+                        NewsArchiveWeek {
+                            week_id,
+                            fetched_at,
+                        }
                     })
                     .collect();
                 NewsArchiveIndex {
@@ -257,10 +262,9 @@ impl NewsArchive {
         }
         let rows = sqlx::query(
             r"
-            SELECT source, item_id, url, text, published_at, last_seen_at
+            SELECT source, item_id, url, text, published_at
             FROM news_items
             WHERE week_id = ?
-            ORDER BY COALESCE(published_at, last_seen_at) DESC
             ",
         )
         .bind(week_id)
@@ -276,14 +280,9 @@ impl NewsArchive {
         }
         let mut linkedin = Vec::new();
         let mut x = Vec::new();
-        let mut latest_seen = String::new();
         for row in rows {
             let source: String = row.get("source");
             let published_at: Option<String> = row.get("published_at");
-            let last_seen: String = row.get("last_seen_at");
-            if last_seen > latest_seen {
-                latest_seen = last_seen;
-            }
             let text: String = row.get("text");
             let item = NewsItem {
                 id: row.get("item_id"),
@@ -302,11 +301,15 @@ impl NewsArchive {
         sort_news_items_newest_first(&mut linkedin);
         sort_news_items_newest_first(&mut x);
         Some(NewsResponse {
-            fetched_at: if latest_seen.is_empty() {
-                Utc::now().to_rfc3339()
-            } else {
-                latest_seen
-            },
+            fetched_at: iso_week_monday(week_id)
+                .or_else(|| {
+                    linkedin
+                        .iter()
+                        .chain(x.iter())
+                        .filter_map(|item| item.published_at.clone())
+                        .max()
+                })
+                .unwrap_or_else(|| Utc::now().to_rfc3339()),
             cache_ttl_secs: 0,
             feeds: NewsFeeds {
                 itc_linkedin: NewsFeed {
@@ -551,6 +554,18 @@ fn content_hash(source: &str, item_id: &str, url: &str) -> String {
     output
 }
 
+/// Monday 00:00 UTC of an ISO week id `YYYY-Www`, as RFC 3339.
+#[must_use]
+pub fn iso_week_monday(week_id: &str) -> Option<String> {
+    if !is_valid_week_id(week_id) {
+        return None;
+    }
+    let year: i32 = week_id.get(..4)?.parse().ok()?;
+    let week: u32 = week_id.get(6..)?.parse().ok()?;
+    let monday = chrono::NaiveDate::from_isoywd_opt(year, week, chrono::Weekday::Mon)?;
+    Some(monday.and_hms_opt(0, 0, 0)?.and_utc().to_rfc3339())
+}
+
 /// ISO week id `YYYY-Www` from an RFC3339 timestamp (UTC).
 #[must_use]
 pub fn week_id_from_fetched_at(fetched_at: &str) -> Option<String> {
@@ -587,6 +602,20 @@ mod tests {
             week_id_from_fetched_at("2026-08-21T12:00:00Z").as_deref(),
             Some("2026-W34")
         );
+    }
+
+    #[test]
+    fn iso_week_monday_is_the_monday_of_that_week() {
+        assert_eq!(
+            iso_week_monday("2026-W33").as_deref(),
+            Some("2026-08-10T00:00:00+00:00")
+        );
+        assert_eq!(
+            iso_week_monday("2026-W52").as_deref(),
+            Some("2026-12-21T00:00:00+00:00")
+        );
+        assert!(iso_week_monday("2026-W99").is_none());
+        assert!(iso_week_monday("garbage").is_none());
     }
 
     #[test]

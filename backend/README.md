@@ -53,6 +53,7 @@ Session, WebSocket, and `/v1/book` stay implemented but are omitted from the pub
 | `NEWS_BROWSER_HEADLESS`     | Chromium headless mode (default on). Set `0` for headful + Xvfb                                                                                                                                        |
 | `NEWS_DB`                   | Optional override for archive SQLite path (default `/app/db/news.db` in Docker, else `db/news.db`)                                                                                                     |
 | `NEWS_GITHUB_TOKEN`         | PAT for Contents API sync (API service only; not the static www site)                                                                                                                                  |
+| `X_BEARER_TOKEN`            | X API v2 bearer token used to read the ITC X timeline for `/v1/news`; when unset, X falls back to archived posts |
 
 `NEWS_GITHUB_REPO`, `NEWS_GITHUB_PATH`, and `NEWS_GITHUB_BRANCH` default in code to `Interchouette-ITC/interchouette`, `db/news.db`, and `dev` (same branch Render builds from). Override only for forks or experiments. Do **not** point sync at another branch: the image bakes `db/news.db` from the deploy branch on each build.
 
@@ -63,7 +64,13 @@ The news archive uses `NEWS_DB` (SQLite), and the knowledge client uses `MCP_URL
 
 Each live LinkedIn scrape starts a fresh Tor process and uses Puppeteer through
 its local SOCKS proxy (headless by default; set `NEWS_BROWSER_HEADLESS=0` for
-headful + Xvfb). X continues to use the normal HTTP client. The Docker image
+headful + Xvfb). X posts come from the X API v2 user timeline
+(`GET /2/users/:id/tweets`, retweets excluded, full text from `note_tweet`),
+authenticated with `X_BEARER_TOKEN`. Each refresh asks for up to 100 posts and
+merges them into the archive before the live response is trimmed to
+`NEWS_FETCH_LIMIT`, so missed days are caught up. If `X_BEARER_TOKEN` is unset or
+the API fails, X falls back to archived posts and the log names the problem
+without the token. The Docker image
 includes Tor, Chromium, and Xvfb. For local runs, install Node.js 22.12 or newer,
 run `npm ci` in `backend`, and provide `tor` on `PATH` and Chromium at
 `/usr/bin/chromium`. Set `PUPPETEER_EXECUTABLE_PATH` to use another Chromium

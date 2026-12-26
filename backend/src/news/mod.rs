@@ -7,9 +7,9 @@ mod feed;
 mod fetch;
 mod github_sync;
 mod parse_linkedin;
-mod parse_x;
 mod tor;
 pub(crate) mod types;
+mod x_api;
 mod xvfb;
 
 pub use api::{NewsState, news_handler};

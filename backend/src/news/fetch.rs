@@ -9,9 +9,12 @@ use tokio::{
 };
 
 use super::parse_linkedin::{is_linkedin_authwall, parse_linkedin};
-use super::parse_x::parse_x;
 use super::tor::Tor;
 use super::types::NewsFeed;
+use super::x_api::{
+    X_API_MAX_RESULTS, X_BEARER_TOKEN_ENV, X_TIMELINE_URL, X_USER_ID, parse_x_api_timeline,
+    x_error_feed,
+};
 use super::xvfb::Xvfb;
 
 const BROWSER_USER_AGENT: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
@@ -71,31 +74,56 @@ impl NewsFetcher {
         }
     }
 
-    /// Fetch and parse the ITC X timeline (pinned tweet skipped by parser).
+    /// Fetch the ITC X timeline from the X API v2 (bearer token in `X_BEARER_TOKEN`).
+    ///
+    /// Returns up to [`X_API_MAX_RESULTS`] posts so the archive can catch up;
+    /// the live response is trimmed to the fetch limit after the archive merge.
     pub async fn fetch_itc_x(&self) -> NewsFeed {
-        let profile_url: String = "https://x.com/interchouette".into();
-        match self.fetch_html(&profile_url).await {
-            Ok(html) => {
-                let items = parse_x(&html, &profile_url, self.fetch_limit);
-                if items.is_empty() {
-                    return NewsFeed {
-                        items,
-                        profile_url,
-                        error: Some("X timeline could not be parsed".into()),
-                    };
-                }
-                NewsFeed {
-                    items,
-                    profile_url,
-                    error: None,
-                }
+        let token = std::env::var(X_BEARER_TOKEN_ENV)
+            .ok()
+            .map(|value| value.trim().to_owned())
+            .filter(|value| !value.is_empty());
+        let Some(token) = token else {
+            tracing::warn!(
+                env = X_BEARER_TOKEN_ENV,
+                "X_BEARER_TOKEN is not set; skipping X API refresh"
+            );
+            return x_error_feed(format!("{X_BEARER_TOKEN_ENV} is not set"));
+        };
+        let response = self
+            .http
+            .get(format!(
+                "{X_TIMELINE_URL}?exclude=retweets&tweet.fields=created_at,note_tweet&max_results={X_API_MAX_RESULTS}"
+            ))
+            .bearer_auth(token)
+            .send()
+            .await;
+        let response = match response {
+            Ok(response) => response,
+            Err(err) => {
+                let err = err.without_url();
+                tracing::warn!(user_id = X_USER_ID, error = %err, "X API request failed");
+                return x_error_feed(format!("X API request failed: {err}"));
             }
-            Err(err) => NewsFeed {
-                items: vec![],
-                profile_url,
-                error: Some(err),
-            },
+        };
+        let status = response.status();
+        if !status.is_success() {
+            tracing::warn!(user_id = X_USER_ID, status = %status, "X API rejected request");
+            return x_error_feed(format!("X API returned HTTP {status}"));
         }
+        let body = match response.text().await {
+            Ok(body) => body,
+            Err(err) => {
+                return x_error_feed(format!("X API body read failed: {}", err.without_url()));
+            }
+        };
+        let feed = parse_x_api_timeline(&body);
+        if let Some(error) = &feed.error {
+            tracing::warn!(user_id = X_USER_ID, error, "X API refresh failed");
+        } else {
+            tracing::info!(posts = feed.items.len(), "X API refresh succeeded");
+        }
+        feed
     }
 
     async fn fetch_linkedin_html(&self, url: &str) -> Result<String, String> {
@@ -243,27 +271,6 @@ impl NewsFetcher {
             }
         }
         Ok(errors)
-    }
-
-    async fn fetch_html(&self, url: &str) -> Result<String, String> {
-        let resp = self
-            .http
-            .get(url)
-            .send()
-            .await
-            .map_err(|err| format!("fetch failed: {err}"))?;
-        if !resp.status().is_success() {
-            tracing::warn!(
-                host = resp.url().host_str().unwrap_or(""),
-                path = resp.url().path(),
-                status = %resp.status(),
-                "news upstream rejected request"
-            );
-            return Err(format!("fetch returned HTTP {}", resp.status()));
-        }
-        resp.text()
-            .await
-            .map_err(|err| format!("read body failed: {err}"))
     }
 }
 
