@@ -16,7 +16,7 @@ use rmcp::{
     model::{
         CallToolResult, ContentBlock, Implementation, ListResourcesResult,
         ReadResourceRequestParams, ReadResourceResponse, ReadResourceResult, Resource,
-        ResourceContents, ServerCapabilities, ServerInfo,
+        ResourceContents, ServerCapabilities, ServerConfig,
     },
     service::RequestContext,
     tool, tool_handler, tool_router, ErrorData as McpError, RoleServer, ServerHandler,
@@ -746,8 +746,8 @@ fn doc_or_err(store: &Store, slug: &str, lang: Option<&str>) -> Result<CallToolR
 
 #[tool_handler]
 impl ServerHandler for InterchouetteMcp {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
             ServerCapabilities::builder()
                 .enable_tools()
                 .enable_resources()
